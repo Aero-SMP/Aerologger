@@ -1,0 +1,24 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "org.asmp.aerologger.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "BlockItemMixin",
+    "ServerPlayerGameModeMixin",
+    "SignEditMixin",
+    "interaction.BlockEntityInteractionMixin",
+    "interaction.BookInteractionMixin",
+    "interaction.CreateDrillBreakMixin",
+    "interaction.DoorToggleMixin",
+    "interaction.ExplosionBreakMixin",
+    "interaction.FluidBreakMixin",
+    "interaction.FluidInteractionMixin",
+    "interaction.SignInteractionMixin",
+    "interaction.SignOpenMixin",
+    "interaction.SignUpdateMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "itemGroup.aerologger": "Example Mod Tab",
+  "block.aerologger.example_block": "Example Block",
+  "item.aerologger.example_item": "Example Item",
+
+  "aerologger.configuration.title": "AeroLogger Configs",
+  "aerologger.configuration.section.aerologger.common.toml": "AeroLogger Configs",
+  "aerologger.configuration.section.aerologger.common.toml.title": "AeroLogger Configs",
+  "aerologger.configuration.items": "Item List",
+  "aerologger.configuration.logDirtBlock": "Log Dirt Block",
+  "aerologger.configuration.magicNumberIntroduction": "Magic Number Text",
+  "aerologger.configuration.magicNumber": "Magic Number"
+}
