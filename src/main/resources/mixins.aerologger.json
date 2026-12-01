@@ -11,6 +11,7 @@
     "interaction.BookInteractionMixin",
     "interaction.DoorToggleMixin",
     "interaction.FluidInteractionMixin",
+    "interaction.FluidSpreadMixin",
     "interaction.SignInteractionMixin",
     "interaction.SignOpenMixin",
     "interaction.SignUpdateMixin"
