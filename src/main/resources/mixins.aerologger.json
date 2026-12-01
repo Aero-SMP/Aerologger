@@ -10,11 +10,14 @@
     "interaction.BlockEntityInteractionMixin",
     "interaction.BookInteractionMixin",
     "interaction.DoorToggleMixin",
+    "interaction.FenceGateToggleMixin",
     "interaction.FluidInteractionMixin",
     "interaction.FluidSpreadMixin",
     "interaction.SignInteractionMixin",
     "interaction.SignOpenMixin",
-    "interaction.SignUpdateMixin"
+    "interaction.SignUpdateMixin",
+    "interaction.SlidingDoorToggleMixin",
+    "interaction.TrapDoorToggleMixin"
   ],
   "injectors": {
     "defaultRequire": 1

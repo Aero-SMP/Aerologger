@@ -2,46 +2,39 @@ package org.asmp.aerologger.mixin.interaction;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
-import net.minecraft.world.level.block.FenceGateBlock;
-import net.minecraft.world.level.block.TrapDoorBlock;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.phys.BlockHitResult;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin({DoorBlock.class, TrapDoorBlock.class, FenceGateBlock.class})
+/**
+ * funny method to mixin into I know but it 
+ * has everything we want without calling
+ * consume click for iron doors too
+ */
+@Mixin(DoorBlock.class)
 public abstract class DoorToggleMixin {
 
-    @Inject(method = "useWithoutItem", at = @At("RETURN"))
-    private void aerologger$onDoorToggle(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult, CallbackInfoReturnable<InteractionResult> cir) {
-        if (!level.isClientSide() && cir.getReturnValue().consumesAction() && player instanceof ServerPlayer sPlayer) {
-            // The 'state' parameter is the state before interaction, so we invert it for the new state
-            boolean wasOpen = state.getValue(BlockStateProperties.OPEN);
-            String newState = wasOpen ? "Closed" : "Opened";
+    @Inject(method = "playSound", at = @At("HEAD"))
+    private void aerologger$onToggle(Entity source, Level level, BlockPos pos, boolean isOpening, CallbackInfo ci) {
+        if (!(source instanceof Player player)) return;
 
-            String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-            String dimension = level.dimension().location().toString();
-
-            DatabaseManager.queueLog(new LogRecord(
-                    System.currentTimeMillis(),
-                    sPlayer.getUUID().toString(),
-                    sPlayer.getGameProfile().getName(),
-                    "interact",
-                    dimension,
-                    pos.getX(), pos.getY(), pos.getZ(),
-                    blockId,
-                    "State: " + newState
-            ));
-        }
+        DatabaseManager.queueLog(new LogRecord(
+                System.currentTimeMillis(),
+                player.getUUID().toString(),
+                player.getGameProfile().getName(),
+                "interact",
+                level.dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                BuiltInRegistries.BLOCK.getKey((Block) (Object) this).toString(),
+                isOpening ? "State: Opened" : "State: Closed"
+        ));
     }
 }
