@@ -93,6 +93,7 @@ public class InspectorUtil {
             boolean isSignEdit = action.equals("sign-edit");
             boolean isJoin = action.equals("player-join");
             boolean isLeave = action.equals("player-leave");
+            boolean isWaterlog = action.equals("waterlog");
 
             String hoverTime = HOVER_FORMATTER.format(Instant.ofEpochMilli(record.timestamp()));
             String relativeTime = formatRelativeTime(now - record.timestamp());
@@ -115,6 +116,8 @@ public class InspectorUtil {
                 if (record.blockData() != null && !record.blockData().isEmpty()) {
                     msg.append(Component.literal(" §8(" + record.blockData() + ")"));
                 }
+            } else if (isWaterlog) {
+                msg.append(Component.literal("§9~ ")).append(playerComp).append(Component.literal(" §9" + record.blockData() + " §7" + formatBlockName(record.blockId().replace("minecraft:", ""))));
             } else if (isItemAdd || isItemRemove) {
                 parseAndAppendContainerAction(msg, player, record, isItemAdd, playerComp, index);
             } else {

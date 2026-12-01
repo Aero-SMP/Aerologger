@@ -1,63 +1,66 @@
 package org.asmp.aerologger.mixin.interaction;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BucketItem;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.BucketPickup;
+import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.Fluids;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.level.material.FluidState;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+/**
+ * Wraps the bucket calls that change a block's waterlogged state, 
+ * so vanilla's own position and result decide what gets logged
+ * without requiring a positional raycast.
+ */
 @Mixin(BucketItem.class)
 public abstract class FluidInteractionMixin {
 
-    @Inject(method = "use", at = @At("RETURN"))
-    private void aerologger$onBucketUse(Level level, Player player, InteractionHand hand, CallbackInfoReturnable<InteractionResultHolder<ItemStack>> cir) {
-        if (level.isClientSide() || !(player instanceof ServerPlayer serverPlayer)) return;
+    @WrapOperation(
+        method = "emptyContents(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/BlockHitResult;Lnet/minecraft/world/item/ItemStack;)Z",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/LiquidBlockContainer;placeLiquid")
+    )
+    private boolean aerologger$onWaterlog(LiquidBlockContainer container, LevelAccessor level, BlockPos pos, BlockState state, FluidState fluidState, Operation<Boolean> original, @Local(argsOnly = true) Player player) {
+        boolean placed = original.call(container, level, pos, state, fluidState);
+        if (placed) aerologger$logwater(player, pos, state, "waterlogged");
+        return placed;
+    }
 
-        // Only log if the fluid action was successful
-        if (cir.getReturnValue().getResult().consumesAction()) {
-            ItemStack stack = player.getItemInHand(hand);
-            Item item = stack.getItem();
+    @WrapOperation(
+        method = "use",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/BucketPickup;pickupBlock")
+    )
+    private ItemStack aerologger$onUnwaterlog(BucketPickup pickup, Player player, LevelAccessor level, BlockPos pos, BlockState state, Operation<ItemStack> original) {
+        ItemStack filled = original.call(pickup, player, level, pos, state);
+        if (!filled.isEmpty() && state.getBlock() instanceof LiquidBlockContainer) aerologger$logwater(player, pos, state, "unwaterlogged");
+        return filled;
+    }
 
-            boolean isEmptyBucket = (item == Items.BUCKET);
+    @Unique
+    private static void aerologger$logwater(Player player, BlockPos pos, BlockState state, String change) {
+        if (!(player instanceof ServerPlayer serverPlayer)) return;
 
-            BlockHitResult hit = Item.getPlayerPOVHitResult(
-                    level, player,
-                    isEmptyBucket ? ClipContext.Fluid.SOURCE_ONLY : ClipContext.Fluid.NONE
-            );
-
-            if (hit.getType() != HitResult.Type.BLOCK) return;
-
-            BlockPos clickedPos = hit.getBlockPos();
-            BlockPos targetPos = clickedPos.relative(hit.getDirection());
-            String dimension = level.dimension().location().toString();
-
-            if (isEmptyBucket) {
-                BlockState targetState = level.getBlockState(clickedPos);
-                if (!targetState.getFluidState().isEmpty()) {
-                    String fluidId = BuiltInRegistries.FLUID.getKey(targetState.getFluidState().getType()).toString();
-                    DatabaseManager.queueLog(new LogRecord(System.currentTimeMillis(), serverPlayer.getUUID().toString(), serverPlayer.getGameProfile().getName(), "bucket-fill", dimension, clickedPos.getX(), clickedPos.getY(), clickedPos.getZ(), fluidId, "Picked up fluid: " + fluidId));
-                }
-            } else {
-                String bucketItemId = BuiltInRegistries.ITEM.getKey(item).toString();
-                DatabaseManager.queueLog(new LogRecord(System.currentTimeMillis(), serverPlayer.getUUID().toString(), serverPlayer.getGameProfile().getName(), "bucket-empty", dimension, targetPos.getX(), targetPos.getY(), targetPos.getZ(), bucketItemId, "Placed fluid via: " + bucketItemId));
-            }
-        }
+        DatabaseManager.queueLog(new LogRecord(
+                System.currentTimeMillis(),
+                serverPlayer.getUUID().toString(),
+                serverPlayer.getGameProfile().getName(),
+                "waterlog",
+                serverPlayer.level().dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
+                change
+        ));
     }
 }
