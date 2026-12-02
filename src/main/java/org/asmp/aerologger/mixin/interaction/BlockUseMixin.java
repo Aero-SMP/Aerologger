@@ -1,0 +1,64 @@
+package org.asmp.aerologger.mixin.interaction;
+
+import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerPlayerGameMode;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.SignBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import org.asmp.aerologger.db.DatabaseManager;
+import org.asmp.aerologger.db.LogRecord;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+/**
+ * Hooks a successful use item instead of right click so dumbasses spamming
+ * right click on random shit doesn't generate unneccesary operations
+ */
+@Mixin(ServerPlayerGameMode.class)
+public abstract class BlockUseMixin {
+    // This includes sign application, jukebox disk and depots apparently
+    @Inject(method = "useItemOn", at = @At(value = "INVOKE", target = "Lnet/minecraft/advancements/critereon/ItemUsedOnLocationTrigger;trigger(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/item/ItemStack;)V", ordinal = 0))
+    private void aerologger$onUseWithItem(ServerPlayer player, Level level, ItemStack stack, InteractionHand hand, BlockHitResult hitResult, CallbackInfoReturnable<InteractionResult> cir, @Local BlockState blockstate, @Local(ordinal = 1) ItemStack itemstack) {
+        // ordinal 1 is vanilla's copy from before the use, blockstate is read before the click
+        aerologger$logUse(player, level, hitResult.getBlockPos(), blockstate, "Used " + BuiltInRegistries.ITEM.getKey(itemstack.getItem()));
+    }
+
+    // chest door lever button interactions 
+    @Inject(method = "useItemOn", at = @At(value = "INVOKE", target = "Lnet/minecraft/advancements/critereon/DefaultBlockInteractionTrigger;trigger(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/core/BlockPos;)V"))
+    private void aerologger$onUseWithoutItem(ServerPlayer player, Level level, ItemStack stack, InteractionHand hand, BlockHitResult hitResult, CallbackInfoReturnable<InteractionResult> cir, @Local BlockState blockstate) {
+        Block block = blockstate.getBlock();
+        // Signs edits are logged through the mixin
+        // note to revise if the door stuff can just go here
+        if (block instanceof DoorBlock || block instanceof TrapDoorBlock || block instanceof FenceGateBlock || block instanceof SignBlock) return;
+
+        aerologger$logUse(player, level, hitResult.getBlockPos(), blockstate, "");
+    }
+
+    @Unique
+    private static void aerologger$logUse(ServerPlayer player, Level level, BlockPos pos, BlockState state, String data) {
+        DatabaseManager.queueLog(new LogRecord(
+                System.currentTimeMillis(),
+                player.getUUID().toString(),
+                player.getGameProfile().getName(),
+                "interact",
+                level.dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
+                data
+        ));
+    }
+}

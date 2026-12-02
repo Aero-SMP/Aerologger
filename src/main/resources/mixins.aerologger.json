@@ -5,16 +5,13 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "ServerPlayerGameModeMixin",
-    "SignEditMixin",
-    "interaction.BlockEntityInteractionMixin",
+    "interaction.BlockUseMixin",
     "interaction.BookInteractionMixin",
     "interaction.DoorToggleMixin",
     "interaction.FenceGateToggleMixin",
     "interaction.FluidInteractionMixin",
     "interaction.FluidSpreadMixin",
-    "interaction.SignInteractionMixin",
-    "interaction.SignOpenMixin",
-    "interaction.SignUpdateMixin",
+    "interaction.SignTextMixin",
     "interaction.SlidingDoorToggleMixin",
     "interaction.TrapDoorToggleMixin"
   ],
