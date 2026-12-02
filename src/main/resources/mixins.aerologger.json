@@ -4,7 +4,6 @@
   "package": "org.asmp.aerologger.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "BlockItemMixin",
     "ServerPlayerGameModeMixin",
     "SignEditMixin",
     "interaction.BlockEntityInteractionMixin",

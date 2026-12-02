@@ -6,8 +6,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -24,11 +26,9 @@ import java.util.concurrent.ConcurrentHashMap;
 public class BlockEventListener {
 
     public static final Map<BlockPos, String[]> SIGN_CACHE = new ConcurrentHashMap<>();
-    public static final Map<BlockPos, PlayerCache> RECENT_SIGN_INTERACTIONS = new ConcurrentHashMap<>();
     public static final Map<BlockPos, SignSession> ACTIVE_SIGN_SESSIONS = new ConcurrentHashMap<>();
 
     public record SignSession(String uuid, String name, long timestamp) {}
-    public record PlayerCache(String uuid, String name, long timestamp) {}
 
     @SubscribeEvent
     public void onLeftClickBlock(PlayerInteractEvent.LeftClickBlock event) {
@@ -78,22 +78,23 @@ public class BlockEventListener {
 
     @SubscribeEvent
     public void onEntityPlace(BlockEvent.EntityPlaceEvent event) {
-        if (event.getLevel().isClientSide()) return;
+        if (!(event.getEntity() instanceof Player player)) return;
 
-        if (event.getEntity() instanceof ServerPlayer player && !(player instanceof net.neoforged.neoforge.common.util.FakePlayer)) {
-            BlockPos pos = event.getPos();
-            BlockState state = event.getPlacedBlock();
-            String dimension = player.level().dimension().location().toString();
-            String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        Level level = (Level) event.getLevel();
+        BlockPos pos = event.getPos();
+        BlockState state = event.getPlacedBlock();
+        BlockEntity be = level.getBlockEntity(pos);
+        String data = be == null ? state.toString() : state + " | NBT: " + be.saveWithId(level.registryAccess());
 
-            if (state.getBlock() instanceof net.minecraft.world.level.block.SignBlock || state.getBlock() instanceof net.minecraft.world.level.block.WallSignBlock) {
-                RECENT_SIGN_INTERACTIONS.put(pos, new PlayerCache(player.getUUID().toString(), player.getGameProfile().getName(), System.currentTimeMillis()));
-            }
-
-            DatabaseManager.queueLog(new LogRecord(
-                    System.currentTimeMillis(), player.getUUID().toString(), player.getGameProfile().getName(),
-                    "place", dimension, pos.getX(), pos.getY(), pos.getZ(), blockId, ""
-            ));
-        }
+        DatabaseManager.queueLog(new LogRecord(
+                System.currentTimeMillis(),
+                player.getUUID().toString(),
+                player.getGameProfile().getName(),
+                "place",
+                level.dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
+                data
+        ));
     }
 }
