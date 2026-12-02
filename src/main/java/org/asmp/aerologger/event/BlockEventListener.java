@@ -6,8 +6,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -15,7 +13,6 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
-import org.asmp.aerologger.util.ContainerTracker;
 import org.asmp.aerologger.util.InspectorCache;
 import org.asmp.aerologger.util.InspectorUtil;
 
@@ -42,13 +39,6 @@ public class BlockEventListener {
             event.setCanceled(true);
             BlockPos targetPos = event.getFace() != null ? event.getPos().relative(event.getFace()) : event.getPos();
             InspectorUtil.performInspection((ServerPlayer) player, targetPos, event.getLevel());
-        } else {
-            // Leftover for chest logs
-            BlockState state = event.getLevel().getBlockState(event.getPos());
-            Block block = state.getBlock();
-            if (state.hasBlockEntity() || block == Blocks.CRAFTING_TABLE || block == Blocks.ENDER_CHEST) {
-                ContainerTracker.setLastInteracted((ServerPlayer) player, event.getPos(), BuiltInRegistries.BLOCK.getKey(block).toString());
-            }
         }
     }
 

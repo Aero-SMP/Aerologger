@@ -10,7 +10,6 @@ import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.event.BlockEventListener;
 import org.asmp.aerologger.event.CommandListener;
 import org.asmp.aerologger.event.PlayerEventListener;
-import org.asmp.aerologger.util.ContainerTracker;
 import org.asmp.aerologger.util.DebugLogger;
 
 @Mod(AeroLogger.MODID)
@@ -23,7 +22,6 @@ public class AeroLogger {
         NeoForge.EVENT_BUS.register(new CommandListener());
         NeoForge.EVENT_BUS.register(new BlockEventListener());
         NeoForge.EVENT_BUS.register(new PlayerEventListener());
-        NeoForge.EVENT_BUS.register(new ContainerTracker());
     }
 
     @SubscribeEvent
