@@ -28,7 +28,8 @@ public class BlockEventListener {
         Player player = event.getEntity();
         if (InspectorCache.isInspecting(player.getUUID())) {
             event.setCanceled(true);
-            InspectorUtil.performInspection((ServerPlayer) player, event.getPos(), event.getLevel());
+            // temporary fix for dumbass clients sending two packets in survival for clicking block
+            if (event.getAction() == PlayerInteractEvent.LeftClickBlock.Action.START) InspectorUtil.performInspection((ServerPlayer) player, event.getPos(), event.getLevel());
         }
     }
 
