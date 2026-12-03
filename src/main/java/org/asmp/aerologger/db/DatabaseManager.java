@@ -1,6 +1,8 @@
 package org.asmp.aerologger.db;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.world.item.ItemStack;
 import org.asmp.aerologger.util.DebugLogger;
 
 import java.io.File;
@@ -10,12 +12,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.function.Supplier;
 
 public class DatabaseManager {
     private static Connection writeConnection;
     private static Connection readConnection;
 
-    private static final BlockingQueue<LogRecord> logQueue = new LinkedBlockingQueue<>();
+    private static final BlockingQueue<Supplier<LogRecord>> logQueue = new LinkedBlockingQueue<>();
     private static final ExecutorService writeExecutor = Executors.newSingleThreadExecutor();
     private static volatile boolean running = true;
 
@@ -81,14 +84,40 @@ public class DatabaseManager {
     }
 
     public static void queueLog(LogRecord record) {
-        if (writeConnection != null) logQueue.offer(record);
+        if (writeConnection != null) logQueue.offer(() -> record);
+    }
+
+    // writer thread appends the item's snbt to block_data later, so pass a copy (stack.copy()) nothing else touches
+    public static void queueItemLog(LogRecord record, ItemStack copy, HolderLookup.Provider registries) {
+        if (writeConnection != null) logQueue.offer(() -> withItemNbt(record, copy, registries));
+    }
+
+    private static LogRecord withItemNbt(LogRecord record, ItemStack item, HolderLookup.Provider registries) {
+        String nbt;
+        try {
+            nbt = item.save(registries).toString();
+        } catch (RuntimeException e) {
+            // Caught per row so failing encode wouldn't toss the whole batch out
+            DebugLogger.log("Item NBT encode failed, logging without NBT:", e);
+            return record;
+        }
+        return new LogRecord(
+                record.timestamp(),
+                record.playerUuid(),
+                record.playerName(),
+                record.action(),
+                record.dimension(),
+                record.x(), record.y(), record.z(),
+                record.blockId(),
+                record.blockData() + " | ITEM_NBT: " + nbt
+        );
     }
 
     private static void processQueue() {
         while (running || !logQueue.isEmpty()) {
             try {
-                List<LogRecord> batch = new ArrayList<>();
-                LogRecord first = logQueue.poll(1000, TimeUnit.MILLISECONDS);
+                List<Supplier<LogRecord>> batch = new ArrayList<>();
+                Supplier<LogRecord> first = logQueue.poll(1000, TimeUnit.MILLISECONDS);
 
                 if (first != null) {
                     batch.add(first);
@@ -105,13 +134,14 @@ public class DatabaseManager {
         }
     }
 
-    private static void writeBatchToDatabase(List<LogRecord> batch) {
+    private static void writeBatchToDatabase(List<Supplier<LogRecord>> batch) {
         String sql = "INSERT INTO block_logs(timestamp, player_uuid, player_name, action, dimension, x, y, z, block_id, block_data) VALUES(?,?,?,?,?,?,?,?,?,?)";
 
         try (PreparedStatement pstmt = writeConnection.prepareStatement(sql)) {
             writeConnection.setAutoCommit(false);
 
-            for (LogRecord record : batch) {
+            for (Supplier<LogRecord> row : batch) {
+                LogRecord record = row.get();
                 pstmt.setLong(1, record.timestamp());
                 pstmt.setString(2, record.playerUuid());
                 pstmt.setString(3, record.playerName());
@@ -137,18 +167,23 @@ public class DatabaseManager {
         }
     }
 
-    public static CompletableFuture<List<LogRecord>> getLogsAt(String dimension, int x, int y, int z) {
+    public static CompletableFuture<List<LogRecord>> getLogsAt(String dimension, List<BlockPos> positions) {
         return CompletableFuture.supplyAsync(() -> {
             List<LogRecord> logs = new ArrayList<>();
             if (readConnection == null) return logs;
 
-            String sql = "SELECT timestamp, player_uuid, player_name, action, block_id, block_data FROM block_logs WHERE dimension = ? AND x = ? AND y = ? AND z = ? ORDER BY timestamp DESC LIMIT 15";
+            // dimension inside each term so every term is a full idx_block_coords lookup (MULTI-INDEX OR)
+            String where = String.join(" OR ", Collections.nCopies(positions.size(), "(dimension = ? AND x = ? AND y = ? AND z = ?)"));
+            String sql = "SELECT timestamp, player_uuid, player_name, action, x, y, z, block_id, block_data FROM block_logs WHERE " + where + " ORDER BY timestamp DESC LIMIT 15";
 
             try (PreparedStatement pstmt = readConnection.prepareStatement(sql)) {
-                pstmt.setString(1, dimension);
-                pstmt.setInt(2, x);
-                pstmt.setInt(3, y);
-                pstmt.setInt(4, z);
+                int i = 1;
+                for (BlockPos pos : positions) {
+                    pstmt.setString(i++, dimension);
+                    pstmt.setInt(i++, pos.getX());
+                    pstmt.setInt(i++, pos.getY());
+                    pstmt.setInt(i++, pos.getZ());
+                }
 
                 ResultSet rs = pstmt.executeQuery();
                 while (rs.next()) {
@@ -158,7 +193,7 @@ public class DatabaseManager {
                             rs.getString("player_name"),
                             rs.getString("action"),
                             dimension,
-                            x, y, z,
+                            rs.getInt("x"), rs.getInt("y"), rs.getInt("z"),
                             rs.getString("block_id"),
                             rs.getString("block_data")
                     ));
@@ -172,15 +207,22 @@ public class DatabaseManager {
 
     public static void shutdown() {
         running = false;
+        writeExecutor.shutdown();
         try {
-            List<LogRecord> remaining = new ArrayList<>();
-            logQueue.drainTo(remaining);
-            if (!remaining.isEmpty()) writeBatchToDatabase(remaining);
-
-            writeExecutor.shutdown();
-            if (writeConnection != null && !writeConnection.isClosed()) writeConnection.close();
-            if (readConnection != null && !readConnection.isClosed()) readConnection.close();
-        } catch (Exception ignored) {}
+            // processQueue keeps going until the queue is empty so the writer drains it itself
+            if (!writeExecutor.awaitTermination(10, TimeUnit.SECONDS)) {
+                DebugLogger.log("Writer still busy after 10s, dropping " + logQueue.size() + " queued rows");
+                logQueue.clear();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        try {
+            if (writeConnection != null) writeConnection.close();
+            if (readConnection != null) readConnection.close();
+        } catch (SQLException e) {
+            DebugLogger.log("Failed to close database:", e);
+        }
     }
 
     public static CompletableFuture<List<LogRecord>> advancedLookup(String dimension, BlockPos pos, String user, Integer radius, String timeMin, String timeMax, String action, List<String> includes, List<String> excludes) {

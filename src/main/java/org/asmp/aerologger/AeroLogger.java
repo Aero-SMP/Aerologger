@@ -5,7 +5,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.event.BlockEventListener;
 import org.asmp.aerologger.event.CommandListener;
@@ -31,8 +31,8 @@ public class AeroLogger {
     }
 
     @SubscribeEvent
-    public void onServerStopping(ServerStoppingEvent event) {
-        DebugLogger.log("ServerStoppingEvent received!");
+    public void onServerStopped(ServerStoppedEvent event) {
+        DebugLogger.log("ServerStoppedEvent received!");
         DatabaseManager.shutdown();
     }
 }

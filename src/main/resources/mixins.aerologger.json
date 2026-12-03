@@ -5,6 +5,8 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "ServerPlayerGameModeMixin",
+    "container.CompoundContainerAccessor",
+    "container.ContainerMoveMixin",
     "interaction.BlockUseMixin",
     "interaction.BookInteractionMixin",
     "interaction.DoorToggleMixin",
