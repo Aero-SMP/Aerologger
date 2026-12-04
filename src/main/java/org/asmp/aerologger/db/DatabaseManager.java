@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 public class DatabaseManager {
     private static Connection writeConnection;
@@ -167,18 +168,24 @@ public class DatabaseManager {
         }
     }
 
-    public static CompletableFuture<List<LogRecord>> getLogsAt(String dimension, List<BlockPos> positions) {
+    // a position to inspect; itemsOnly limits it to item-add / item-remove rows
+    public record LookupPos(BlockPos pos, boolean itemsOnly) {}
+
+    public static CompletableFuture<List<LogRecord>> getLogsAt(String dimension, List<LookupPos> positions) {
         return CompletableFuture.supplyAsync(() -> {
             List<LogRecord> logs = new ArrayList<>();
             if (readConnection == null) return logs;
 
             // dimension inside each term so every term is a full idx_block_coords lookup (MULTI-INDEX OR)
-            String where = String.join(" OR ", Collections.nCopies(positions.size(), "(dimension = ? AND x = ? AND y = ? AND z = ?)"));
+            String where = positions.stream()
+                    .map(lookup -> lookup.itemsOnly() ? "(dimension = ? AND x = ? AND y = ? AND z = ? AND action IN ('item-add', 'item-remove'))" : "(dimension = ? AND x = ? AND y = ? AND z = ?)")
+                    .collect(Collectors.joining(" OR "));
             String sql = "SELECT timestamp, player_uuid, player_name, action, x, y, z, block_id, block_data FROM block_logs WHERE " + where + " ORDER BY timestamp DESC LIMIT 15";
 
             try (PreparedStatement pstmt = readConnection.prepareStatement(sql)) {
                 int i = 1;
-                for (BlockPos pos : positions) {
+                for (LookupPos lookup : positions) {
+                    BlockPos pos = lookup.pos();
                     pstmt.setString(i++, dimension);
                     pstmt.setInt(i++, pos.getX());
                     pstmt.setInt(i++, pos.getY());

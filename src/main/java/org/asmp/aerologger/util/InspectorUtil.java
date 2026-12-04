@@ -22,6 +22,7 @@ import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import org.asmp.aerologger.db.DatabaseManager;
+import org.asmp.aerologger.db.DatabaseManager.LookupPos;
 import org.asmp.aerologger.db.LogRecord;
 
 import java.time.Instant;
@@ -39,11 +40,11 @@ public class InspectorUtil {
         String dimension = level.dimension().location().toString();
         player.sendSystemMessage(Component.literal("§e--- History for [" + pos.getX() + ", " + pos.getY() + ", " + pos.getZ() + "] ---"));
 
-        // Merge both halves of a double chest for inspection regardless of which half is clicked
+        // Merge both halves for item logs of a double chest, generic flag for items only (lookup flags could be useful in the future)
         BlockState state = level.getBlockState(pos);
-        List<BlockPos> positions = state.getBlock() instanceof ChestBlock && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE
-                ? List.of(pos, pos.relative(ChestBlock.getConnectedDirection(state)))
-                : List.of(pos);
+        List<LookupPos> positions = state.getBlock() instanceof ChestBlock && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE
+                ? List.of(new LookupPos(pos, false), new LookupPos(pos.relative(ChestBlock.getConnectedDirection(state)), true))
+                : List.of(new LookupPos(pos, false));
 
         DatabaseManager.getLogsAt(dimension, positions)
                 .thenAccept(logs -> Objects.requireNonNull(player.getServer()).execute(() -> {
