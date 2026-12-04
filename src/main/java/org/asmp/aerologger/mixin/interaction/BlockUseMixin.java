@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
+import org.asmp.aerologger.util.BlockTake;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -30,6 +31,9 @@ public abstract class BlockUseMixin {
     // This includes sign application, jukebox disk and depots apparently
     @Inject(method = "useItemOn", at = @At(value = "INVOKE", target = "Lnet/minecraft/advancements/critereon/ItemUsedOnLocationTrigger;trigger(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/item/ItemStack;)V", ordinal = 0))
     private void aerologger$onUseWithItem(ServerPlayer player, Level level, ItemStack stack, InteractionHand hand, BlockHitResult hitResult, CallbackInfoReturnable<InteractionResult> cir, @Local BlockState blockstate, @Local(ordinal = 1) ItemStack itemstack) {
+        // putting on or taking off a depot or packager is already logged as item rows
+        if (blockstate.getBlock() instanceof BlockTake.Holder) return;
+
         // ordinal 1 is vanilla's copy from before the use, blockstate is read before the click
         aerologger$logUse(player, level, hitResult.getBlockPos(), blockstate, "Used " + BuiltInRegistries.ITEM.getKey(itemstack.getItem()));
     }

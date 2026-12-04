@@ -7,10 +7,13 @@
     "ServerPlayerGameModeMixin",
     "container.CompoundContainerAccessor",
     "container.ContainerMoveMixin",
+    "create.CreateHolderMixin",
+    "create.CreateTakeMixin",
     "interaction.BlockUseMixin",
     "interaction.BookInteractionMixin",
     "interaction.FluidInteractionMixin",
     "interaction.FluidSpreadMixin",
+    "interaction.ItemTakeMixin",
     "interaction.SignTextMixin"
   ],
   "injectors": {

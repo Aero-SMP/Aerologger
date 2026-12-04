@@ -2,6 +2,8 @@ package org.asmp.aerologger.db;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import org.asmp.aerologger.util.DebugLogger;
 
@@ -89,7 +91,18 @@ public class DatabaseManager {
     }
 
     // writer thread appends the item's snbt to block_data later, so pass a copy (stack.copy()) nothing else touches
-    public static void queueItemLog(LogRecord record, ItemStack copy, HolderLookup.Provider registries) {
+    public static void queueItemLog(Player player, BlockPos pos, String holderId, ItemStack copy, String action, long time) {
+        LogRecord record = new LogRecord(
+                time,
+                player.getUUID().toString(),
+                player.getGameProfile().getName(),
+                action,
+                player.level().dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                BuiltInRegistries.ITEM.getKey(copy.getItem()).toString(),
+                holderId
+        );
+        HolderLookup.Provider registries = player.registryAccess();
         if (writeConnection != null) logQueue.offer(() -> withItemNbt(record, copy, registries));
     }
 
