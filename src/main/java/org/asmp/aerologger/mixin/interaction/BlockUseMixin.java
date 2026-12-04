@@ -10,10 +10,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.DoorBlock;
-import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.SignBlock;
-import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import org.asmp.aerologger.db.DatabaseManager;
@@ -41,9 +38,8 @@ public abstract class BlockUseMixin {
     @Inject(method = "useItemOn", at = @At(value = "INVOKE", target = "Lnet/minecraft/advancements/critereon/DefaultBlockInteractionTrigger;trigger(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/core/BlockPos;)V"))
     private void aerologger$onUseWithoutItem(ServerPlayer player, Level level, ItemStack stack, InteractionHand hand, BlockHitResult hitResult, CallbackInfoReturnable<InteractionResult> cir, @Local BlockState blockstate) {
         Block block = blockstate.getBlock();
-        // Signs edits are logged through the mixin
-        // note to revise if the door stuff can just go here
-        if (block instanceof DoorBlock || block instanceof TrapDoorBlock || block instanceof FenceGateBlock || block instanceof SignBlock) return;
+        // Signs edits are logged through SignTextMixin
+        if (block instanceof SignBlock) return;
 
         aerologger$logUse(player, level, hitResult.getBlockPos(), blockstate, "");
     }

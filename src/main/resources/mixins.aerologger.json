@@ -9,13 +9,9 @@
     "container.ContainerMoveMixin",
     "interaction.BlockUseMixin",
     "interaction.BookInteractionMixin",
-    "interaction.DoorToggleMixin",
-    "interaction.FenceGateToggleMixin",
     "interaction.FluidInteractionMixin",
     "interaction.FluidSpreadMixin",
-    "interaction.SignTextMixin",
-    "interaction.SlidingDoorToggleMixin",
-    "interaction.TrapDoorToggleMixin"
+    "interaction.SignTextMixin"
   ],
   "injectors": {
     "defaultRequire": 1
