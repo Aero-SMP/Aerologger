@@ -1,5 +1,7 @@
 package org.asmp.aerologger.util;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
@@ -30,6 +32,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 public class InspectorUtil {
 
@@ -104,6 +107,7 @@ public class InspectorUtil {
             boolean isJoin = action.equals("player-join");
             boolean isLeave = action.equals("player-leave");
             boolean isWaterlog = action.equals("waterlog");
+            boolean isAdvancement = action.equals("advancement");
 
             String hoverTime = HOVER_FORMATTER.format(Instant.ofEpochMilli(record.timestamp()));
             String relativeTime = formatRelativeTime(now - record.timestamp());
@@ -128,6 +132,13 @@ public class InspectorUtil {
                 }
             } else if (isWaterlog) {
                 msg.append(Component.literal("§9~ ")).append(playerComp).append(Component.literal(" §9" + record.blockData() + " §7" + formatBlockName(record.blockId().replace("minecraft:", ""))));
+            } else if (isAdvancement) {
+                // Advancement is rebuilt from the ID in the database
+                Component title = Optional.ofNullable(player.server.getAdvancements().get(ResourceLocation.parse(record.blockId())))
+                        .flatMap(advancement -> advancement.value().display())
+                        .map(DisplayInfo::getTitle)
+                        .orElse(Component.literal(record.blockId()));
+                msg.append(Component.literal("§6★ ")).append(playerComp).append(Component.literal(" §6earned ")).append(title.copy().withStyle(ChatFormatting.GRAY));
             } else if (isItemAdd || isItemRemove) {
                 parseAndAppendContainerAction(msg, player, record, isItemAdd, playerComp, index);
             } else {

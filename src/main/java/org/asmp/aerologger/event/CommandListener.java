@@ -40,7 +40,7 @@ public class CommandListener {
                 suggestions.add("user." + p.getGameProfile().getName());
             }
         } else if (prefix.startsWith("interaction.")) {
-            suggestions.addAll(List.of("interaction.break", "interaction.place", "interaction.interact", "interaction.waterlog", "interaction.player-join", "interaction.player-leave"));
+            suggestions.addAll(List.of("interaction.break", "interaction.place", "interaction.interact", "interaction.waterlog", "interaction.player-join", "interaction.player-leave", "interaction.advancement"));
         } else if (prefix.startsWith("include.") || prefix.startsWith("exclude.")) {
             String base = prefix.startsWith("include.") ? "include." : "exclude.";
             BuiltInRegistries.BLOCK.keySet().forEach(loc -> suggestions.add(base + loc.toString()));

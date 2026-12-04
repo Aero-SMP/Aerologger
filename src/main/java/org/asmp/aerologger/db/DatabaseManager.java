@@ -27,7 +27,7 @@ public class DatabaseManager {
 
     public static void init(File serverDir) {
         try {
-            Path dbPath = serverDir.toPath().resolve("database.db");
+            Path dbPath = serverDir.toPath().resolve("aerologger.db");
             File dbFile = dbPath.toFile();
 
             Class<?> driverClass = null;
