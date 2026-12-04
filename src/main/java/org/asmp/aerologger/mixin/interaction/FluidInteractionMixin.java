@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.BucketPickup;
 import net.minecraft.world.level.block.LiquidBlockContainer;
@@ -21,46 +22,79 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Wraps the bucket calls that change a block's waterlogged state, 
+ * Wraps the bucket calls that change a block
  * so vanilla's own position and result decide what gets logged
  * without requiring a positional raycast.
  */
 @Mixin(BucketItem.class)
 public abstract class FluidInteractionMixin {
 
+    // waterlogging
     @WrapOperation(
         method = "emptyContents(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/BlockHitResult;Lnet/minecraft/world/item/ItemStack;)Z",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/LiquidBlockContainer;placeLiquid")
     )
     private boolean aerologger$onWaterlog(LiquidBlockContainer container, LevelAccessor level, BlockPos pos, BlockState state, FluidState fluidState, Operation<Boolean> original, @Local(argsOnly = true) Player player) {
         boolean placed = original.call(container, level, pos, state, fluidState);
-        if (placed) aerologger$logwater(player, pos, state, "waterlogged");
+        if (placed) aerologger$log(player, "waterlog", pos, state, "waterlogged");
         return placed;
     }
 
+    // a bucket emptied onto a breakable object
+    @WrapOperation(
+        method = "emptyContents(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/BlockHitResult;Lnet/minecraft/world/item/ItemStack;)Z",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;destroyBlock")
+    )
+    private boolean aerologger$onFluidReplace(Level level, BlockPos pos, boolean drop, Operation<Boolean> original, @Local(argsOnly = true) Player player) {
+        if (!(player instanceof ServerPlayer)) return original.call(level, pos, drop);
+
+        BlockState state = level.getBlockState(pos);
+        boolean destroyed = original.call(level, pos, drop);
+        if (destroyed) aerologger$log(player, "break", pos, state, state.toString());
+        return destroyed;
+    }
+
+    // water or lava poured out of a bucket
+    @WrapOperation(
+        method = "emptyContents(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/BlockHitResult;Lnet/minecraft/world/item/ItemStack;)Z",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;setBlock")
+    )
+    private boolean aerologger$onFluidPlace(Level level, BlockPos pos, BlockState state, int flags, Operation<Boolean> original, @Local(argsOnly = true) Player player) {
+        boolean placed = original.call(level, pos, state, flags);
+        if (placed) aerologger$log(player, "place", pos, state, state.toString());
+        return placed;
+    }
+
+    // an empty bucket scooping up water, lava or powder snow, or draining a waterlogged block
     @WrapOperation(
         method = "use",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/BucketPickup;pickupBlock")
     )
-    private ItemStack aerologger$onUnwaterlog(BucketPickup pickup, Player player, LevelAccessor level, BlockPos pos, BlockState state, Operation<ItemStack> original) {
+    private ItemStack aerologger$onPickup(BucketPickup pickup, Player player, LevelAccessor level, BlockPos pos, BlockState state, Operation<ItemStack> original) {
         ItemStack filled = original.call(pickup, player, level, pos, state);
-        if (!filled.isEmpty() && state.getBlock() instanceof LiquidBlockContainer) aerologger$logwater(player, pos, state, "unwaterlogged");
+        if (filled.isEmpty()) return filled;
+
+        if (state.getBlock() instanceof LiquidBlockContainer) {
+            aerologger$log(player, "waterlog", pos, state, "unwaterlogged");
+        } else {
+            aerologger$log(player, "break", pos, state, state.toString());
+        }
         return filled;
     }
 
     @Unique
-    private static void aerologger$logwater(Player player, BlockPos pos, BlockState state, String change) {
+    private static void aerologger$log(Player player, String action, BlockPos pos, BlockState state, String data) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
 
         DatabaseManager.queueLog(new LogRecord(
                 System.currentTimeMillis(),
                 serverPlayer.getUUID().toString(),
                 serverPlayer.getGameProfile().getName(),
-                "waterlog",
+                action,
                 serverPlayer.level().dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
                 BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
-                change
+                data
         ));
     }
 }
