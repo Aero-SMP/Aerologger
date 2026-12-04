@@ -14,7 +14,8 @@
     "interaction.FluidInteractionMixin",
     "interaction.FluidSpreadMixin",
     "interaction.ItemTakeMixin",
-    "interaction.SignTextMixin"
+    "interaction.SignTextMixin",
+    "simulated.NameplateTextMixin"
   ],
   "injectors": {
     "defaultRequire": 1
