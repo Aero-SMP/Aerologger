@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.CompoundContainer;
 import net.minecraft.world.Container;
@@ -11,9 +12,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickAction;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
@@ -76,17 +79,30 @@ public abstract class ContainerMoveMixin {
             original.call(slot, next);
             return;
         }
-        boolean cursor = clickType != ClickType.SWAP;
         ItemStack old = slot.getItem();
-        if (ItemStack.isSameItemSameComponents(old, next)) {
-            int delta = next.getCount() - old.getCount();
-            original.call(slot, next);
-            aerologger$move(player, slot, next, delta, cursor);
-            return;
-        }
-        aerologger$move(player, slot, old, -old.getCount(), cursor);
         original.call(slot, next);
-        aerologger$move(player, slot, next, next.getCount(), cursor);
+        aerologger$diff(player, slot, old, next, clickType != ClickType.SWAP);
+    }
+
+    // right clicking a chest slot with a shulker box on the cursor puts the stack into it or puts items out of it into an empty slot,
+    // right clicking a shulker box sitting in the chest puts the held items into it or pulls items out onto the cursor,
+    // ESB compat
+    @WrapOperation(method = "doClick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;tryItemClickBehaviourOverride(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/inventory/ClickAction;Lnet/minecraft/world/inventory/Slot;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Z"))
+    private boolean aerologger$itemClick(AbstractContainerMenu menu, Player player, ClickAction action, Slot slot, ItemStack clicked, ItemStack carried, Operation<Boolean> original) {
+        if (aerologger$holder(slot) == null) return original.call(menu, player, action, slot, clicked, carried);
+        ItemStack before = clicked.copy();
+        if (!original.call(menu, player, action, slot, clicked, carried)) return false;
+        ItemStack after = slot.getItem();
+        ItemContainerContents was = before.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
+        ItemContainerContents now = after.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
+        // only the contents of the shulker box in the slot changed, log the items that went in or out of it
+        if (ItemStack.isSameItem(before, after) && before.getCount() == after.getCount() && !was.equals(now)) {
+            for (ItemStack stack : was.nonEmptyItems()) aerologger$move(player, slot, stack, -stack.getCount(), true);
+            for (ItemStack stack : now.nonEmptyItems()) aerologger$move(player, slot, stack, stack.getCount(), true);
+        } else {
+            aerologger$diff(player, slot, before, after, true);
+        }
+        return true;
     }
 
     // shift clicking out of a chest, also remembers who is clicking for the two hooks below
@@ -153,6 +169,18 @@ public abstract class ContainerMoveMixin {
         CursorMove move = new CursorMove(holder, stack.copyWithCount(1));
         move.net = delta;
         aerologger$cursorMoves.add(move);
+    }
+
+    // a chest slot changed from one stack to another, the same item changing count is one row,
+    // a different item replacing it is the old one taken out and the new one put in
+    @Unique
+    private void aerologger$diff(Player player, Slot slot, ItemStack old, ItemStack next, boolean cursor) {
+        if (ItemStack.isSameItemSameComponents(old, next)) {
+            aerologger$move(player, slot, next, next.getCount() - old.getCount(), cursor);
+            return;
+        }
+        aerologger$move(player, slot, old, -old.getCount(), cursor);
+        aerologger$move(player, slot, next, next.getCount(), cursor);
     }
 
     @Unique
