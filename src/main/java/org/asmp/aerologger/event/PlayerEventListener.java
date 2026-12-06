@@ -6,6 +6,7 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 
@@ -14,12 +15,19 @@ public class PlayerEventListener {
     @SubscribeEvent
     public void onPlayerJoin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            String dimension = player.level().dimension().location().toString();
             BlockPos pos = player.blockPosition();
 
             DatabaseManager.queueLog(new LogRecord(
-                    System.currentTimeMillis(), player.getUUID().toString(), player.getGameProfile().getName(),
-                    "player-join", dimension, pos.getX(), pos.getY(), pos.getZ(), "aerologger:player", ""
+                    System.currentTimeMillis(),
+                    player.getUUID(),
+                    player.getGameProfile().getName(),
+                    player.level().dimension().location().toString(),
+                    pos.getX(), pos.getY(), pos.getZ(),
+                    Action.PLAYER_JOIN,
+                    null,
+                    null,
+                    null,
+                    null
             ));
         }
     }
@@ -27,12 +35,19 @@ public class PlayerEventListener {
     @SubscribeEvent
     public void onPlayerLeave(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            String dimension = player.level().dimension().location().toString();
             BlockPos pos = player.blockPosition();
 
             DatabaseManager.queueLog(new LogRecord(
-                    System.currentTimeMillis(), player.getUUID().toString(), player.getGameProfile().getName(),
-                    "player-leave", dimension, pos.getX(), pos.getY(), pos.getZ(), "aerologger:player", ""
+                    System.currentTimeMillis(),
+                    player.getUUID(),
+                    player.getGameProfile().getName(),
+                    player.level().dimension().location().toString(),
+                    pos.getX(), pos.getY(), pos.getZ(),
+                    Action.PLAYER_LEAVE,
+                    null,
+                    null,
+                    null,
+                    null
             ));
         }
     }
@@ -45,13 +60,15 @@ public class PlayerEventListener {
 
         DatabaseManager.queueLog(new LogRecord(
                 System.currentTimeMillis(),
-                player.getUUID().toString(),
+                player.getUUID(),
                 player.getGameProfile().getName(),
-                "advancement",
                 player.level().dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
+                Action.ADVANCEMENT,
                 event.getAdvancement().id().toString(),
-                ""
+                null,
+                null,
+                null
         ));
     }
 }

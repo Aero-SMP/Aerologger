@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -14,6 +15,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.asmp.aerologger.util.InspectorCache;
@@ -32,15 +34,19 @@ public class CommandListener {
         String prefix = currentToken.toLowerCase();
 
         // Shift the builder to only replace the word currently being typed
-        builder = builder.createOffset(builder.getStart() + lastSpace + 1);
+        SuggestionsBuilder word = builder.createOffset(builder.getStart() + lastSpace + 1);
+
+        // every user in the database, read off the server thread and handed back to it to send
+        if (prefix.startsWith("user.")) {
+            return DatabaseManager.getUserNames(prefix.substring(5)).thenApplyAsync(names -> {
+                for (String name : names) word.suggest("user." + name);
+                return word.build();
+            }, context.getSource().getServer());
+        }
 
         List<String> suggestions = new ArrayList<>();
-        if (prefix.startsWith("user.")) {
-            for (ServerPlayer p : context.getSource().getServer().getPlayerList().getPlayers()) {
-                suggestions.add("user." + p.getGameProfile().getName());
-            }
-        } else if (prefix.startsWith("interaction.")) {
-            suggestions.addAll(List.of("interaction.break", "interaction.place", "interaction.interact", "interaction.waterlog", "interaction.player-join", "interaction.player-leave", "interaction.advancement"));
+        if (prefix.startsWith("action.")) {
+            for (Action action : Action.values()) suggestions.add("action." + action.id);
         } else if (prefix.startsWith("include.") || prefix.startsWith("exclude.")) {
             String base = prefix.startsWith("include.") ? "include." : "exclude.";
             BuiltInRegistries.BLOCK.keySet().forEach(loc -> suggestions.add(base + loc.toString()));
@@ -48,15 +54,15 @@ public class CommandListener {
             String base = prefix.startsWith("timemin.") ? "timemin." : "timemax.";
             suggestions.addAll(List.of(base + "1s", base + "1m", base + "1h", base + "1d", base + "1w", base + "1mo", base + "1yr"));
         } else {
-            suggestions.addAll(List.of("user.", "radius.", "include.", "exclude.", "timemin.", "timemax.", "interaction."));
+            suggestions.addAll(List.of("user.", "radius.", "include.", "exclude.", "timemin.", "timemax.", "action."));
         }
 
         for (String suggestion : suggestions) {
             if (suggestion.toLowerCase().startsWith(prefix)) {
-                builder.suggest(suggestion);
+                word.suggest(suggestion);
             }
         }
-        return builder.buildFuture();
+        return word.buildFuture();
     };
 
     @SubscribeEvent
@@ -117,7 +123,7 @@ public class CommandListener {
             Integer radius = null;
             String timeMin = null;
             String timeMax = null;
-            String action = null;
+            Action action = null;
             List<String> includes = new ArrayList<>();
             List<String> excludes = new ArrayList<>();
 
@@ -127,7 +133,14 @@ public class CommandListener {
                 else if (arg.startsWith("radius.")) radius = Integer.parseInt(arg.substring(7));
                 else if (arg.startsWith("timemin.")) timeMin = arg.substring(8);
                 else if (arg.startsWith("timemax.")) timeMax = arg.substring(8);
-                else if (arg.startsWith("interaction.")) action = arg.substring(12);
+                else if (arg.startsWith("action.")) {
+                    String id = arg.substring(7);
+                    action = Action.byId(id);
+                    if (action == null) {
+                        context.getSource().sendFailure(Component.literal("§cUnknown action: " + id));
+                        return 0;
+                    }
+                }
                 else if (arg.startsWith("include.")) includes.add(arg.substring(8));
                 else if (arg.startsWith("exclude.")) excludes.add(arg.substring(8));
             }
@@ -169,7 +182,7 @@ public class CommandListener {
                 return 0;
             }
 
-            ItemStack stack = InspectorUtil.createItemStackFromLog(record, player.registryAccess());
+            ItemStack stack = InspectorUtil.createItemStackFromLog(record);
             if (stack.isEmpty()) {
                 player.sendSystemMessage(Component.literal("§c[AeroLogger] Failed to parse item data from log record."));
                 return 0;

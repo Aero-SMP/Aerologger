@@ -5,6 +5,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 
 /**
@@ -27,7 +28,7 @@ public class BlockTake {
     }
 
     // Every slot logged as is on depots
-    public static void write(ItemStack copy, String action) {
+    public static void write(ItemStack copy, Action action) {
         DatabaseManager.queueItemLog(player, pos, BuiltInRegistries.BLOCK.getKey(block).toString(), copy, action, System.currentTimeMillis());
     }
 

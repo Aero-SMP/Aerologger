@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.spongepowered.asm.mixin.Mixin;
@@ -33,12 +34,14 @@ public abstract class NameplateTextMixin {
         BlockPos pos = nameplate.getBlockPos();
         DatabaseManager.queueLog(new LogRecord(
                 System.currentTimeMillis(),
-                player.getUUID().toString(),
+                player.getUUID(),
                 player.getGameProfile().getName(),
-                "sign-edit",
                 nameplate.getLevel().dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
+                Action.SIGN_EDIT,
                 BuiltInRegistries.BLOCK.getKey(nameplate.getBlockState().getBlock()).toString(),
+                null,
+                null,
                 name
         ));
     }

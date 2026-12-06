@@ -27,7 +27,7 @@ public class AeroLogger {
     @SubscribeEvent
     public void onServerStarting(ServerStartingEvent event) {
         DebugLogger.log("ServerStartingEvent received!");
-        DatabaseManager.init(event.getServer().getServerDirectory().toFile());
+        DatabaseManager.init(event.getServer().getServerDirectory().toFile(), event.getServer().registryAccess());
     }
 
     @SubscribeEvent

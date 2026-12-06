@@ -3,6 +3,7 @@ package org.asmp.aerologger.mixin.interaction;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.util.BlockTake;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -21,6 +22,6 @@ public abstract class ItemTakeMixin {
     // a depot hands back all 8 of its output slots on every click so we skip the empty ones
     @Inject(method = "placeItemBackInInventory(Lnet/minecraft/world/item/ItemStack;Z)V", at = @At("HEAD"))
     private void aerologger$onTake(ItemStack stack, boolean sendPacket, CallbackInfo ci) {
-        if (BlockTake.player == player && !stack.isEmpty()) BlockTake.write(stack.copy(), "item-remove");
+        if (BlockTake.player == player && !stack.isEmpty()) BlockTake.write(stack.copy(), Action.ITEM_REMOVE);
     }
 }

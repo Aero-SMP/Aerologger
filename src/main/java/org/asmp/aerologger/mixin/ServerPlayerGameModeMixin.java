@@ -2,12 +2,10 @@ package org.asmp.aerologger.mixin;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerPlayerGameMode;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.state.BlockState;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.asmp.aerologger.util.InspectorCache;
@@ -26,24 +24,11 @@ public class ServerPlayerGameModeMixin {
     @Shadow protected ServerLevel level;
 
     @Unique private String aerologger$capturedBlockId;
-    @Unique private String aerologger$capturedBlockData;
 
     @Inject(method = "destroyBlock", at = @At("HEAD"))
     private void aerologger$captureBlock(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
         if (!this.level.isClientSide()) {
-            BlockState state = this.level.getBlockState(pos);
-            aerologger$capturedBlockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-
-            StringBuilder dataBuilder = new StringBuilder(state.toString());
-            BlockEntity be = this.level.getBlockEntity(pos);
-            if (be != null) {
-                try {
-                    // Capture the exact NBT data natively, including the 'id', 'Items', and coordinates
-                    CompoundTag tag = be.saveWithId(this.level.registryAccess());
-                    dataBuilder.append(" | NBT: ").append(tag.toString());
-                } catch (Exception ignored) {}
-            }
-            aerologger$capturedBlockData = dataBuilder.toString();
+            aerologger$capturedBlockId = BuiltInRegistries.BLOCK.getKey(this.level.getBlockState(pos).getBlock()).toString();
         }
     }
 
@@ -55,19 +40,17 @@ public class ServerPlayerGameModeMixin {
         // Don't log breaks performed while inspecting
         if (InspectorCache.isInspecting(player.getUUID())) return;
 
-        String dimension = this.level.dimension().location().toString();
-
         DatabaseManager.queueLog(new LogRecord(
                 System.currentTimeMillis(),
-                player.getUUID().toString(),
+                player.getUUID(),
                 player.getGameProfile().getName(),
-                "break",
-                dimension,
-                pos.getX(),
-                pos.getY(),
-                pos.getZ(),
+                this.level.dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                Action.BREAK,
                 aerologger$capturedBlockId,
-                aerologger$capturedBlockData
+                null,
+                null,
+                null
         ));
     }
 }

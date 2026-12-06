@@ -6,6 +6,7 @@ import net.minecraft.server.network.FilteredText;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.spongepowered.asm.mixin.Mixin;
@@ -36,12 +37,14 @@ public abstract class SignTextMixin {
 
         DatabaseManager.queueLog(new LogRecord(
                 System.currentTimeMillis(),
-                player.getUUID().toString(),
+                player.getUUID(),
                 player.getGameProfile().getName(),
-                "sign-edit",
                 sign.getLevel().dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
+                Action.SIGN_EDIT,
                 BuiltInRegistries.BLOCK.getKey(sign.getBlockState().getBlock()).toString(),
+                null,
+                null,
                 (isFrontText ? "[Front] " : "[Back] ") + lines
         ));
     }

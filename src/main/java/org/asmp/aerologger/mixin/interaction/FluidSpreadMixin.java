@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.FluidState;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,19 +32,18 @@ public abstract class FluidSpreadMixin {
         if (blockState.getBlock() instanceof LiquidBlockContainer) return;
         if (!blockState.getFluidState().isEmpty()) return;
 
-        String agent = fluidState.getType().getFluidType().getDescription().getString();
-        String dimension = level.dimension().location().toString();
-        String oldBlockId = BuiltInRegistries.BLOCK.getKey(blockState.getBlock()).toString();
-
+        // the actor is the source fluid's id, so flowing and still water both log as minecraft:water
         DatabaseManager.queueLog(new LogRecord(
                 System.currentTimeMillis(),
-                "ENVIRONMENT",
-                agent,
-                "break",
-                dimension,
+                null,
+                BuiltInRegistries.FLUID.getKey(((FlowingFluid) (Object) this).getSource()).toString(),
+                level.dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
-                oldBlockId,
-                "Overwritten by " + agent
+                Action.BREAK,
+                BuiltInRegistries.BLOCK.getKey(blockState.getBlock()).toString(),
+                null,
+                null,
+                null
         ));
     }
 }

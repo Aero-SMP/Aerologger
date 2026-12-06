@@ -1,31 +1,99 @@
 package org.asmp.aerologger.db;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.TagParser;
+import net.minecraft.resources.RegistryOps;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import org.asmp.aerologger.util.DebugLogger;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.*;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 public class DatabaseManager {
     private static Connection writeConnection;
     private static Connection readConnection;
 
-    private static final BlockingQueue<Supplier<LogRecord>> logQueue = new LinkedBlockingQueue<>();
+    private static final BlockingQueue<LogRecord> logQueue = new LinkedBlockingQueue<>();
     private static final ExecutorService writeExecutor = Executors.newSingleThreadExecutor();
     private static volatile boolean running = true;
 
-    public static void init(File serverDir) {
+    // item components are encoded and decoded against the server's registries
+    private static RegistryOps<Tag> ops;
+
+    // users with a uuid are players, keyed by uuid so a renamed player keeps one id
+    // users without one are non-player actors such as flowing water, keyed by their id such as minecraft:water
+    private static final String SCHEMA = """
+            CREATE TABLE users (id INTEGER PRIMARY KEY, uuid TEXT, name TEXT NOT NULL);
+            CREATE UNIQUE INDEX users_uuid ON users(uuid) WHERE uuid IS NOT NULL;
+            CREATE UNIQUE INDEX users_actor ON users(name) WHERE uuid IS NULL;
+            CREATE INDEX users_name ON users(name COLLATE NOCASE);
+            CREATE TABLE levels (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+            CREATE TABLE materials (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+            CREATE TABLE nbt (id INTEGER PRIMARY KEY, hash BLOB NOT NULL UNIQUE, data TEXT NOT NULL);
+            CREATE TABLE actions (
+                time INTEGER NOT NULL,
+                user INTEGER NOT NULL,
+                level INTEGER NOT NULL,
+                x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL,
+                action INTEGER NOT NULL,
+                type INTEGER,
+                other INTEGER,
+                amount INTEGER,
+                nbt INTEGER,
+                text TEXT
+            );
+            CREATE INDEX actions_pos ON actions(level, x, y, z, time);
+            CREATE INDEX actions_user ON actions(user, time);
+            CREATE INDEX actions_time ON actions(level, time);
+            CREATE TABLE messages (
+                time INTEGER NOT NULL,
+                user INTEGER NOT NULL,
+                level INTEGER NOT NULL,
+                x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL,
+                kind INTEGER NOT NULL,
+                text TEXT NOT NULL
+            );
+            CREATE INDEX messages_user ON messages(user, time);
+            CREATE INDEX messages_time ON messages(time);
+            PRAGMA user_version = 1
+            """;
+
+    // writer thread only
+    private static PreparedStatement insertAction;
+    private static PreparedStatement upsertPlayer;
+    private static PreparedStatement upsertActor;
+    private static PreparedStatement upsertLevel;
+    private static PreparedStatement upsertMaterial;
+    private static PreparedStatement selectNbt;
+    private static PreparedStatement insertNbt;
+    private static MessageDigest sha256;
+
+    // ids of names already in the database, so a known name costs no query
+    private record User(int id, String name) {}
+    private static final Map<UUID, User> playerIds = new HashMap<>();
+    private static final Map<String, Integer> actorIds = new HashMap<>();
+    private static final Map<String, Integer> levelIds = new HashMap<>();
+    private static final Map<String, Integer> materialIds = new HashMap<>();
+
+    public static void init(File serverDir, RegistryAccess registries) {
         try {
             Path dbPath = serverDir.toPath().resolve("aerologger.db");
             File dbFile = dbPath.toFile();
@@ -53,31 +121,33 @@ public class DatabaseManager {
 
             writeConnection = DriverManager.getConnection(url);
             readConnection = DriverManager.getConnection(url);
+            ops = registries.createSerializationContext(NbtOps.INSTANCE);
 
             try (Statement stmt = writeConnection.createStatement()) {
                 stmt.execute("PRAGMA journal_mode = WAL;");
                 stmt.execute("PRAGMA synchronous = NORMAL;");
 
-                stmt.execute("""
-                    CREATE TABLE IF NOT EXISTS block_logs (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        timestamp INTEGER,
-                        player_uuid TEXT,
-                        player_name TEXT,
-                        action TEXT,
-                        dimension TEXT,
-                        x INTEGER, y INTEGER, z INTEGER,
-                        block_id TEXT
-                    );
-                """);
-
-                try {
-                    stmt.execute("ALTER TABLE block_logs ADD COLUMN block_data TEXT;");
-                    DebugLogger.log("Successfully migrated database: added block_data column.");
-                } catch (SQLException ignored) {}
-
-                stmt.execute("CREATE INDEX IF NOT EXISTS idx_block_coords ON block_logs(dimension, x, y, z);");
+                int version;
+                try (ResultSet rs = stmt.executeQuery("PRAGMA user_version")) {
+                    version = rs.getInt(1);
+                }
+                if (version == 0) {
+                    writeConnection.setAutoCommit(false);
+                    for (String ddl : SCHEMA.split(";")) stmt.execute(ddl);
+                    writeConnection.commit();
+                    writeConnection.setAutoCommit(true);
+                }
             }
+
+            insertAction = writeConnection.prepareStatement("INSERT INTO actions(time, user, level, x, y, z, action, type, other, amount, nbt, text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
+            // the update on conflict is what makes RETURNING give back the existing id, for players it also stores a new name
+            upsertPlayer = writeConnection.prepareStatement("INSERT INTO users(uuid, name) VALUES(?, ?) ON CONFLICT(uuid) WHERE uuid IS NOT NULL DO UPDATE SET name = excluded.name RETURNING id");
+            upsertActor = writeConnection.prepareStatement("INSERT INTO users(name) VALUES(?) ON CONFLICT(name) WHERE uuid IS NULL DO UPDATE SET name = excluded.name RETURNING id");
+            upsertLevel = writeConnection.prepareStatement("INSERT INTO levels(name) VALUES(?) ON CONFLICT(name) DO UPDATE SET name = excluded.name RETURNING id");
+            upsertMaterial = writeConnection.prepareStatement("INSERT INTO materials(name) VALUES(?) ON CONFLICT(name) DO UPDATE SET name = excluded.name RETURNING id");
+            selectNbt = writeConnection.prepareStatement("SELECT id FROM nbt WHERE hash = ?");
+            insertNbt = writeConnection.prepareStatement("INSERT INTO nbt(hash, data) VALUES(?, ?) RETURNING id");
+            sha256 = MessageDigest.getInstance("SHA-256");
 
             writeExecutor.submit(DatabaseManager::processQueue);
             DebugLogger.log("Database initialized successfully.");
@@ -87,51 +157,30 @@ public class DatabaseManager {
     }
 
     public static void queueLog(LogRecord record) {
-        if (writeConnection != null) logQueue.offer(() -> record);
+        if (writeConnection != null) logQueue.offer(record);
     }
 
-    // writer thread appends the item's snbt to block_data later, so pass a copy (stack.copy()) nothing else touches
-    public static void queueItemLog(Player player, BlockPos pos, String holderId, ItemStack copy, String action, long time) {
-        LogRecord record = new LogRecord(
+    // writer thread encodes the item's components later, so pass a copy (stack.copy()) nothing else touches
+    public static void queueItemLog(Player player, BlockPos pos, String holderId, ItemStack copy, Action action, long time) {
+        queueLog(new LogRecord(
                 time,
-                player.getUUID().toString(),
+                player.getUUID(),
                 player.getGameProfile().getName(),
-                action,
                 player.level().dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
+                action,
                 BuiltInRegistries.ITEM.getKey(copy.getItem()).toString(),
-                holderId
-        );
-        HolderLookup.Provider registries = player.registryAccess();
-        if (writeConnection != null) logQueue.offer(() -> withItemNbt(record, copy, registries));
-    }
-
-    private static LogRecord withItemNbt(LogRecord record, ItemStack item, HolderLookup.Provider registries) {
-        String nbt;
-        try {
-            nbt = item.save(registries).toString();
-        } catch (RuntimeException e) {
-            // Caught per row so failing encode wouldn't toss the whole batch out
-            DebugLogger.log("Item NBT encode failed, logging without NBT:", e);
-            return record;
-        }
-        return new LogRecord(
-                record.timestamp(),
-                record.playerUuid(),
-                record.playerName(),
-                record.action(),
-                record.dimension(),
-                record.x(), record.y(), record.z(),
-                record.blockId(),
-                record.blockData() + " | ITEM_NBT: " + nbt
-        );
+                holderId,
+                copy,
+                null
+        ));
     }
 
     private static void processQueue() {
         while (running || !logQueue.isEmpty()) {
             try {
-                List<Supplier<LogRecord>> batch = new ArrayList<>();
-                Supplier<LogRecord> first = logQueue.poll(1000, TimeUnit.MILLISECONDS);
+                List<LogRecord> batch = new ArrayList<>();
+                LogRecord first = logQueue.poll(1000, TimeUnit.MILLISECONDS);
 
                 if (first != null) {
                     batch.add(first);
@@ -148,36 +197,153 @@ public class DatabaseManager {
         }
     }
 
-    private static void writeBatchToDatabase(List<Supplier<LogRecord>> batch) {
-        String sql = "INSERT INTO block_logs(timestamp, player_uuid, player_name, action, dimension, x, y, z, block_id, block_data) VALUES(?,?,?,?,?,?,?,?,?,?)";
-
-        try (PreparedStatement pstmt = writeConnection.prepareStatement(sql)) {
+    private static void writeBatchToDatabase(List<LogRecord> batch) {
+        try {
             writeConnection.setAutoCommit(false);
 
-            for (Supplier<LogRecord> row : batch) {
-                LogRecord record = row.get();
-                pstmt.setLong(1, record.timestamp());
-                pstmt.setString(2, record.playerUuid());
-                pstmt.setString(3, record.playerName());
-                pstmt.setString(4, record.action());
-                pstmt.setString(5, record.dimension());
-                pstmt.setInt(6, record.x());
-                pstmt.setInt(7, record.y());
-                pstmt.setInt(8, record.z());
-                pstmt.setString(9, record.blockId());
-                pstmt.setString(10, record.blockData());
-                pstmt.addBatch();
+            for (LogRecord record : batch) {
+                insertAction.setLong(1, record.time());
+                insertAction.setInt(2, userId(record.uuid(), record.name()));
+                insertAction.setInt(3, nameId(levelIds, upsertLevel, record.level()));
+                insertAction.setInt(4, record.x());
+                insertAction.setInt(5, record.y());
+                insertAction.setInt(6, record.z());
+                insertAction.setInt(7, record.action().code);
+                insertAction.setObject(8, record.type() == null ? null : nameId(materialIds, upsertMaterial, record.type()));
+                insertAction.setObject(9, record.other() == null ? null : nameId(materialIds, upsertMaterial, record.other()));
+                insertAction.setObject(10, record.item() == null ? null : record.item().getCount());
+                insertAction.setObject(11, record.item() == null ? null : nbtId(record.item()));
+                insertAction.setString(12, record.text());
+                insertAction.addBatch();
             }
 
-            pstmt.executeBatch();
+            insertAction.executeBatch();
             writeConnection.commit();
             writeConnection.setAutoCommit(true);
         } catch (SQLException e) {
             DebugLogger.log("Failed to write batch:", e);
+            // the rollback also removes names inserted in this batch, so their remembered ids are gone too
+            playerIds.clear();
+            actorIds.clear();
+            levelIds.clear();
+            materialIds.clear();
             try {
+                insertAction.clearBatch();
                 writeConnection.rollback();
                 writeConnection.setAutoCommit(true);
             } catch (SQLException ignored) {}
+        }
+    }
+
+    private static int userId(UUID uuid, String name) throws SQLException {
+        if (uuid == null) return nameId(actorIds, upsertActor, name);
+
+        User user = playerIds.get(uuid);
+        if (user != null && user.name().equals(name)) return user.id();
+
+        upsertPlayer.setString(1, uuid.toString());
+        upsertPlayer.setString(2, name);
+        int id = returnedId(upsertPlayer);
+        playerIds.put(uuid, new User(id, name));
+        return id;
+    }
+
+    private static int nameId(Map<String, Integer> ids, PreparedStatement upsert, String name) throws SQLException {
+        Integer id = ids.get(name);
+        if (id == null) {
+            upsert.setString(1, name);
+            id = returnedId(upsert);
+            ids.put(name, id);
+        }
+        return id;
+    }
+
+    // a plain item has no components and stores no nbt row
+    // equal components give equal SNBT (keys are sorted), so they share one row through the hash
+    private static Integer nbtId(ItemStack item) throws SQLException {
+        DataComponentPatch patch = item.getComponentsPatch();
+        if (patch.isEmpty()) return null;
+
+        String snbt;
+        try {
+            snbt = DataComponentPatch.CODEC.encodeStart(ops, patch).getOrThrow().toString();
+        } catch (RuntimeException e) {
+            // Caught per row so failing encode wouldn't toss the whole batch out
+            DebugLogger.log("Item NBT encode failed, logging without NBT:", e);
+            return null;
+        }
+        byte[] hash = sha256.digest(snbt.getBytes(StandardCharsets.UTF_8));
+
+        selectNbt.setBytes(1, hash);
+        try (ResultSet rs = selectNbt.executeQuery()) {
+            if (rs.next()) return rs.getInt(1);
+        }
+        insertNbt.setBytes(1, hash);
+        insertNbt.setString(2, snbt);
+        return returnedId(insertNbt);
+    }
+
+    private static int returnedId(PreparedStatement statement) throws SQLException {
+        try (ResultSet rs = statement.executeQuery()) {
+            rs.next();
+            return rs.getInt(1);
+        }
+    }
+
+    // %s is an optional INDEXED BY clause
+    private static final String SELECT = """
+            SELECT a.time, u.uuid, u.name, a.x, a.y, a.z, a.action, t.name AS type, o.name AS other, a.amount, a.nbt, n.data, a.text
+            FROM actions a%s
+            JOIN users u ON u.id = a.user
+            LEFT JOIN materials t ON t.id = a.type
+            LEFT JOIN materials o ON o.id = a.other
+            LEFT JOIN nbt n ON n.id = a.nbt
+            WHERE\s""";
+
+    // item rows get their stack rebuilt here, off the server thread, parsing each distinct nbt row once
+    // a row with an action code this build doesn't know (written by a newer build or an import) throws, and the lookups catch it
+    private static List<LogRecord> readRows(PreparedStatement statement, String dimension) throws SQLException {
+        List<LogRecord> logs = new ArrayList<>();
+        Map<Integer, DataComponentPatch> patches = new HashMap<>();
+
+        try (ResultSet rs = statement.executeQuery()) {
+            while (rs.next()) {
+                Action action = Action.byCode(rs.getInt("action"));
+                String uuid = rs.getString("uuid");
+                String type = rs.getString("type");
+
+                ItemStack item = null;
+                if (action == Action.ITEM_ADD || action == Action.ITEM_REMOVE) {
+                    int nbt = rs.getInt("nbt");
+                    String data = rs.getString("data");
+                    DataComponentPatch patch = data == null ? DataComponentPatch.EMPTY : patches.computeIfAbsent(nbt, id -> parsePatch(data));
+                    item = new ItemStack(BuiltInRegistries.ITEM.wrapAsHolder(BuiltInRegistries.ITEM.get(ResourceLocation.parse(type))), rs.getInt("amount"), patch);
+                }
+
+                logs.add(new LogRecord(
+                        rs.getLong("time"),
+                        uuid == null ? null : UUID.fromString(uuid),
+                        rs.getString("name"),
+                        dimension,
+                        rs.getInt("x"), rs.getInt("y"), rs.getInt("z"),
+                        action,
+                        type,
+                        rs.getString("other"),
+                        item,
+                        rs.getString("text")
+                ));
+            }
+        }
+        return logs;
+    }
+
+    private static DataComponentPatch parsePatch(String snbt) {
+        try {
+            return DataComponentPatch.CODEC.parse(ops, TagParser.parseTag(snbt)).getOrThrow();
+        } catch (Exception e) {
+            // the item still shows, just without its components
+            DebugLogger.log("Item NBT parse failed, showing the plain item:", e);
+            return DataComponentPatch.EMPTY;
         }
     }
 
@@ -186,16 +352,14 @@ public class DatabaseManager {
 
     public static CompletableFuture<List<LogRecord>> getLogsAt(String dimension, List<LookupPos> positions) {
         return CompletableFuture.supplyAsync(() -> {
-            List<LogRecord> logs = new ArrayList<>();
-            if (readConnection == null) return logs;
+            if (readConnection == null) return List.of();
 
-            // dimension inside each term so every term is a full idx_block_coords lookup (MULTI-INDEX OR)
+            // level inside each term so every term is a full actions_pos lookup (MULTI-INDEX OR)
             String where = positions.stream()
-                    .map(lookup -> lookup.itemsOnly() ? "(dimension = ? AND x = ? AND y = ? AND z = ? AND action IN ('item-add', 'item-remove'))" : "(dimension = ? AND x = ? AND y = ? AND z = ?)")
+                    .map(lookup -> "(a.level = (SELECT id FROM levels WHERE name = ?) AND a.x = ? AND a.y = ? AND a.z = ?" + (lookup.itemsOnly() ? " AND a.action IN (" + Action.ITEM_ADD.code + ", " + Action.ITEM_REMOVE.code + "))" : ")"))
                     .collect(Collectors.joining(" OR "));
-            String sql = "SELECT timestamp, player_uuid, player_name, action, x, y, z, block_id, block_data FROM block_logs WHERE " + where + " ORDER BY timestamp DESC LIMIT 15";
 
-            try (PreparedStatement pstmt = readConnection.prepareStatement(sql)) {
+            try (PreparedStatement pstmt = readConnection.prepareStatement(SELECT.formatted("") + where + " ORDER BY a.time DESC LIMIT 15")) {
                 int i = 1;
                 for (LookupPos lookup : positions) {
                     BlockPos pos = lookup.pos();
@@ -204,24 +368,31 @@ public class DatabaseManager {
                     pstmt.setInt(i++, pos.getY());
                     pstmt.setInt(i++, pos.getZ());
                 }
+                return readRows(pstmt, dimension);
+            } catch (SQLException | RuntimeException e) {
+                DebugLogger.log("Query Failed:", e);
+                return List.of();
+            }
+        });
+    }
 
-                ResultSet rs = pstmt.executeQuery();
+    // names for user. suggestions, players and non-player actors whose name starts with what was typed, case ignored
+    public static CompletableFuture<List<String>> getUserNames(String typed) {
+        return CompletableFuture.supplyAsync(() -> {
+            List<String> names = new ArrayList<>();
+            if (readConnection == null) return names;
+            String lower = typed.toLowerCase();
+
+            try (PreparedStatement stmt = readConnection.prepareStatement("SELECT DISTINCT name FROM users");
+                 ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
-                    logs.add(new LogRecord(
-                            rs.getLong("timestamp"),
-                            rs.getString("player_uuid"),
-                            rs.getString("player_name"),
-                            rs.getString("action"),
-                            dimension,
-                            rs.getInt("x"), rs.getInt("y"), rs.getInt("z"),
-                            rs.getString("block_id"),
-                            rs.getString("block_data")
-                    ));
+                    String name = rs.getString(1);
+                    if (name.toLowerCase().startsWith(lower)) names.add(name);
                 }
             } catch (SQLException e) {
-                DebugLogger.log("Query Failed:", e);
+                DebugLogger.log("User name lookup failed:", e);
             }
-            return logs;
+            return names;
         });
     }
 
@@ -245,10 +416,9 @@ public class DatabaseManager {
         }
     }
 
-    public static CompletableFuture<List<LogRecord>> advancedLookup(String dimension, BlockPos pos, String user, Integer radius, String timeMin, String timeMax, String action, List<String> includes, List<String> excludes) {
+    public static CompletableFuture<List<LogRecord>> advancedLookup(String dimension, BlockPos pos, String user, Integer radius, String timeMin, String timeMax, Action action, List<String> includes, List<String> excludes) {
         return CompletableFuture.supplyAsync(() -> {
-            List<LogRecord> results = new ArrayList<>();
-            if (readConnection == null) return results;
+            if (readConnection == null) return List.of();
 
             long minLimit = 0;
             long maxLimit = 0;
@@ -261,74 +431,65 @@ public class DatabaseManager {
                 maxLimit = now - parseTimeOffset(timeMax);
             }
 
-            StringBuilder sql = new StringBuilder("SELECT * FROM block_logs WHERE dimension = ?");
+            boolean byUser = user != null && !user.isEmpty();
+            // without the index hint SQLite walks the level's rows by time and filters the user out of them, a full scan for a rare player
+            StringBuilder sql = new StringBuilder(SELECT.formatted(byUser ? " INDEXED BY actions_user" : "") + "a.level = (SELECT id FROM levels WHERE name = ?)");
             List<Object> args = new ArrayList<>();
             args.add(dimension);
 
             if (minLimit > 0) {
-                sql.append(" AND timestamp >= ?");
+                sql.append(" AND a.time >= ?");
                 args.add(minLimit);
             }
             if (maxLimit > 0) {
-                sql.append(" AND timestamp <= ?");
+                sql.append(" AND a.time <= ?");
                 args.add(maxLimit);
             }
             if (radius != null && radius > 0) {
-                sql.append(" AND x >= ? AND x <= ? AND y >= ? AND y <= ? AND z >= ? AND z <= ?");
-                args.addAll(java.util.Arrays.asList(
+                sql.append(" AND a.x >= ? AND a.x <= ? AND a.y >= ? AND a.y <= ? AND a.z >= ? AND a.z <= ?");
+                args.addAll(List.of(
                         pos.getX() - radius, pos.getX() + radius,
                         pos.getY() - radius, pos.getY() + radius,
                         pos.getZ() - radius, pos.getZ() + radius
                 ));
             }
-            if (user != null && !user.isEmpty()) {
-                sql.append(" AND LOWER(player_name) = ?");
-                args.add(user.toLowerCase());
+            if (byUser) {
+                sql.append(" AND a.user IN (SELECT id FROM users WHERE name = ? COLLATE NOCASE)");
+                args.add(user);
             }
-            if (action != null && !action.isEmpty()) {
-                sql.append(" AND LOWER(action) = ?");
-                args.add(action.toLowerCase());
+            if (action != null) {
+                sql.append(" AND a.action = ?");
+                args.add(action.code);
             }
-            if (includes != null && !includes.isEmpty()) {
-                sql.append(" AND LOWER(block_id) IN (").append(String.join(",", Collections.nCopies(includes.size(), "?"))).append(")");
-                for (String include : includes) {
-                    args.add(include.contains(":") ? include.toLowerCase() : "minecraft:" + include.toLowerCase());
-                }
+            if (!includes.isEmpty()) {
+                sql.append(" AND a.type IN ").append(materialIds(includes, args));
             }
-            if (excludes != null && !excludes.isEmpty()) {
-                sql.append(" AND LOWER(block_id) NOT IN (").append(String.join(",", Collections.nCopies(excludes.size(), "?"))).append(")");
-                for (String exclude : excludes) {
-                    args.add(exclude.contains(":") ? exclude.toLowerCase() : "minecraft:" + exclude.toLowerCase());
-                }
+            if (!excludes.isEmpty()) {
+                // join and leave rows have no type and stay in the results
+                sql.append(" AND (a.type IS NULL OR a.type NOT IN ").append(materialIds(excludes, args)).append(")");
             }
 
-            sql.append(" ORDER BY timestamp DESC LIMIT 200");
+            sql.append(" ORDER BY a.time DESC LIMIT 200");
 
             try (PreparedStatement stmt = readConnection.prepareStatement(sql.toString())) {
                 for (int i = 0; i < args.size(); i++) {
                     stmt.setObject(i + 1, args.get(i));
                 }
-
-                try (ResultSet rs = stmt.executeQuery()) {
-                    while (rs.next()) {
-                        results.add(new LogRecord(
-                                rs.getLong("timestamp"),
-                                rs.getString("player_uuid"),
-                                rs.getString("player_name"),
-                                rs.getString("action"),
-                                rs.getString("dimension"),
-                                rs.getInt("x"), rs.getInt("y"), rs.getInt("z"),
-                                rs.getString("block_id"),
-                                rs.getString("block_data")
-                        ));
-                    }
-                }
-            } catch (SQLException e) {
+                return readRows(stmt, dimension);
+            } catch (SQLException | RuntimeException e) {
                 DebugLogger.log("Advanced Lookup Failed:", e);
+                return List.of();
             }
-
-            return results;
         });
+    }
+
+    // ids are stored lowercase, typed ones without a namespace mean minecraft
+    private static String materialIds(List<String> typed, List<Object> args) {
+        for (String id : typed) {
+            String lower = id.toLowerCase();
+            args.add(lower.contains(":") ? lower : "minecraft:" + lower);
+        }
+        return "(SELECT id FROM materials WHERE name IN (" + String.join(",", Collections.nCopies(typed.size(), "?")) + "))";
     }
 
     private static long parseTimeOffset(String t) {

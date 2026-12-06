@@ -10,6 +10,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.util.BlockTake;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -41,7 +42,7 @@ public abstract class CreateTakeMixin {
         int added = player.getItemInHand(hand) == stack ? held.getCount() - stack.getCount() : stack.isEmpty() ? held.getCount() : stack.getCount();
         if (added > 0) {
             held.setCount(added);
-            BlockTake.write(held, "item-add");
+            BlockTake.write(held, Action.ITEM_ADD);
         }
         BlockTake.end();
         return result;

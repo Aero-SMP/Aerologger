@@ -5,6 +5,7 @@ import net.minecraft.network.protocol.game.ServerboundEditBookPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.item.ItemStack;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.spongepowered.asm.mixin.Mixin;
@@ -26,14 +27,21 @@ public abstract class BookInteractionMixin {
         ItemStack stack = player.getInventory().getItem(slot);
 
         if (!stack.isEmpty()) {
-            String dimension = player.level().dimension().location().toString();
-            String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            // only signing gives the book a title, an edit stores just its page count
+            String pages = "Pages: " + packet.pages().size();
 
-            String action = packet.title().isPresent() ? "book-sign" : "book-edit";
-            String title = packet.title().orElse("Untitled");
-            int pages = packet.pages().size();
-
-            DatabaseManager.queueLog(new LogRecord(System.currentTimeMillis(), player.getUUID().toString(), player.getGameProfile().getName(), action, dimension, player.getBlockX(), player.getBlockY(), player.getBlockZ(), itemId, "Title: \"" + title + "\" | Pages: " + pages));
+            DatabaseManager.queueLog(new LogRecord(
+                    System.currentTimeMillis(),
+                    player.getUUID(),
+                    player.getGameProfile().getName(),
+                    player.level().dimension().location().toString(),
+                    player.getBlockX(), player.getBlockY(), player.getBlockZ(),
+                    packet.title().isPresent() ? Action.BOOK_SIGN : Action.BOOK_EDIT,
+                    BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(),
+                    null,
+                    null,
+                    packet.title().map(title -> "Title: \"" + title + "\" | " + pages).orElse(pages)
+            ));
         }
     }
 }

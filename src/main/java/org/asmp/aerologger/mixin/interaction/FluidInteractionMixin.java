@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.BucketPickup;
 import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.spongepowered.asm.mixin.Mixin;
@@ -36,7 +37,7 @@ public abstract class FluidInteractionMixin {
     )
     private boolean aerologger$onWaterlog(LiquidBlockContainer container, LevelAccessor level, BlockPos pos, BlockState state, FluidState fluidState, Operation<Boolean> original, @Local(argsOnly = true) Player player) {
         boolean placed = original.call(container, level, pos, state, fluidState);
-        if (placed) aerologger$log(player, "waterlog", pos, state, "waterlogged");
+        if (placed) aerologger$log(player, Action.WATERLOG, pos, state);
         return placed;
     }
 
@@ -50,7 +51,7 @@ public abstract class FluidInteractionMixin {
 
         BlockState state = level.getBlockState(pos);
         boolean destroyed = original.call(level, pos, drop);
-        if (destroyed) aerologger$log(player, "break", pos, state, state.toString());
+        if (destroyed) aerologger$log(player, Action.BREAK, pos, state);
         return destroyed;
     }
 
@@ -61,7 +62,7 @@ public abstract class FluidInteractionMixin {
     )
     private boolean aerologger$onFluidPlace(Level level, BlockPos pos, BlockState state, int flags, Operation<Boolean> original, @Local(argsOnly = true) Player player) {
         boolean placed = original.call(level, pos, state, flags);
-        if (placed) aerologger$log(player, "place", pos, state, state.toString());
+        if (placed) aerologger$log(player, Action.PLACE, pos, state);
         return placed;
     }
 
@@ -75,26 +76,28 @@ public abstract class FluidInteractionMixin {
         if (filled.isEmpty()) return filled;
 
         if (state.getBlock() instanceof LiquidBlockContainer) {
-            aerologger$log(player, "waterlog", pos, state, "unwaterlogged");
+            aerologger$log(player, Action.UNWATERLOG, pos, state);
         } else {
-            aerologger$log(player, "break", pos, state, state.toString());
+            aerologger$log(player, Action.BREAK, pos, state);
         }
         return filled;
     }
 
     @Unique
-    private static void aerologger$log(Player player, String action, BlockPos pos, BlockState state, String data) {
+    private static void aerologger$log(Player player, Action action, BlockPos pos, BlockState state) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
 
         DatabaseManager.queueLog(new LogRecord(
                 System.currentTimeMillis(),
-                serverPlayer.getUUID().toString(),
+                serverPlayer.getUUID(),
                 serverPlayer.getGameProfile().getName(),
-                action,
                 serverPlayer.level().dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
+                action,
                 BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
-                data
+                null,
+                null,
+                null
         ));
     }
 }

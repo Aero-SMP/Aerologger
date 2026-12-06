@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.asmp.aerologger.util.BlockTake;
@@ -35,7 +36,7 @@ public abstract class BlockUseMixin {
         if (blockstate.getBlock() instanceof BlockTake.Holder) return;
 
         // ordinal 1 is vanilla's copy from before the use, blockstate is read before the click
-        aerologger$logUse(player, level, hitResult.getBlockPos(), blockstate, "Used " + BuiltInRegistries.ITEM.getKey(itemstack.getItem()));
+        aerologger$logUse(player, level, hitResult.getBlockPos(), blockstate, BuiltInRegistries.ITEM.getKey(itemstack.getItem()).toString());
     }
 
     // chest door lever button interactions 
@@ -45,20 +46,23 @@ public abstract class BlockUseMixin {
         // Signs edits are logged through SignTextMixin
         if (block instanceof SignBlock) return;
 
-        aerologger$logUse(player, level, hitResult.getBlockPos(), blockstate, "");
+        aerologger$logUse(player, level, hitResult.getBlockPos(), blockstate, null);
     }
 
+    // usedItem is null when the block handled the click itself, with or without an item in hand
     @Unique
-    private static void aerologger$logUse(ServerPlayer player, Level level, BlockPos pos, BlockState state, String data) {
+    private static void aerologger$logUse(ServerPlayer player, Level level, BlockPos pos, BlockState state, String usedItem) {
         DatabaseManager.queueLog(new LogRecord(
                 System.currentTimeMillis(),
-                player.getUUID().toString(),
+                player.getUUID(),
                 player.getGameProfile().getName(),
-                "interact",
                 level.dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
+                Action.INTERACT,
                 BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
-                data
+                usedItem,
+                null,
+                null
         ));
     }
 }

@@ -18,6 +18,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.util.CursorMove;
 import org.spongepowered.asm.mixin.Mixin;
@@ -216,6 +217,6 @@ public abstract class ContainerMoveMixin {
             holderId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
         }
 
-        DatabaseManager.queueItemLog(player, pos, holderId, stack, delta > 0 ? "item-add" : "item-remove", time);
+        DatabaseManager.queueItemLog(player, pos, holderId, stack, delta > 0 ? Action.ITEM_ADD : Action.ITEM_REMOVE, time);
     }
 }
