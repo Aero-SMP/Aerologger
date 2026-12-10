@@ -169,10 +169,10 @@ public class InspectorUtil {
         return new ItemStack(BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse(record.type())).orElse(Items.STONE));
     }
 
-    // non-player actors such as flowing water have no uuid and show as plain grey text
+    // non-player actors such as flowing water or an enderman have no uuid and show as plain grey text
     private static MutableComponent createPlayerComponent(LogRecord record) {
         String playerName = record.name();
-        if (record.uuid() == null) return fluidName(playerName).withStyle(ChatFormatting.GRAY);
+        if (record.uuid() == null) return actorName(playerName).withStyle(ChatFormatting.GRAY);
         return button(playerName, "§eClick to message §b" + playerName, ClickEvent.Action.SUGGEST_COMMAND, "/tell " + playerName + " ").withStyle(ChatFormatting.AQUA);
     }
 
@@ -186,8 +186,11 @@ public class InspectorUtil {
         return BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse(id)).map(item -> item.getDescription().copy()).orElseGet(() -> Component.literal(id));
     }
 
-    private static MutableComponent fluidName(String id) {
-        return BuiltInRegistries.FLUID.getOptional(ResourceLocation.parse(id)).map(fluid -> fluid.getFluidType().getDescription().copy()).orElseGet(() -> Component.literal(id));
+    private static MutableComponent actorName(String id) {
+        ResourceLocation key = ResourceLocation.parse(id);
+        return BuiltInRegistries.FLUID.getOptional(key).map(fluid -> fluid.getFluidType().getDescription().copy())
+                .or(() -> BuiltInRegistries.ENTITY_TYPE.getOptional(key).map(type -> type.getDescription().copy()))
+                .orElseGet(() -> Component.literal(id));
     }
 
     private static MutableComponent entityName(String id) {

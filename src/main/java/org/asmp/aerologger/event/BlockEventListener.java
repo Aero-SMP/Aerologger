@@ -4,8 +4,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -56,6 +58,22 @@ public class BlockEventListener {
                 pos.getX(), pos.getY(), pos.getZ(),
                 Action.PLACE,
                 BuiltInRegistries.BLOCK.getKey(event.getPlacedBlock().getBlock()).toString(),
+                null,
+                null,
+                null
+        ));
+    }
+
+    // endermen logged under entity id
+    public static void logEnderman(EnderMan enderman, BlockPos pos, BlockState state, Action action) {
+        DatabaseManager.queueLog(new LogRecord(
+                System.currentTimeMillis(),
+                null,
+                BuiltInRegistries.ENTITY_TYPE.getKey(enderman.getType()).toString(),
+                enderman.level().dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                action,
+                BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
                 null,
                 null,
                 null
