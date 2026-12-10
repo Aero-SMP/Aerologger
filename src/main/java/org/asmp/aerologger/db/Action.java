@@ -34,6 +34,11 @@ public enum Action {
         this.id = id;
     }
 
+    // join, leave and advancement (the 40s) are stored in their own player_events table
+    public boolean isPlayerEvent() {
+        return code >= 40;
+    }
+
     public static Action byCode(int code) {
         for (Action action : values()) {
             if (action.code == code) return action;
