@@ -20,8 +20,11 @@ public abstract class BlueprintCraftMixin {
     @WrapMethod(method = "interactAt")
     private InteractionResult aerologger$blueprintCraft(Player player, Vec3 vec, InteractionHand hand, Operation<InteractionResult> original) {
         CraftBatch.start();
-        InteractionResult result = original.call(player, vec, hand);
-        CraftBatch.end(player);
-        return result;
+        // a click that throws must not leave the batch open, or the next crafts would be added up under this player
+        try {
+            return original.call(player, vec, hand);
+        } finally {
+            CraftBatch.end(player);
+        }
     }
 }

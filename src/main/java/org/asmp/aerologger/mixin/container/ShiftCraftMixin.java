@@ -21,7 +21,11 @@ public abstract class ShiftCraftMixin {
             return;
         }
         CraftBatch.start();
-        original.call(slotId, button, clickType, player);
-        CraftBatch.end(player);
+        // a click that throws must not leave the batch open, or the next crafts would be added up under this player
+        try {
+            original.call(slotId, button, clickType, player);
+        } finally {
+            CraftBatch.end(player);
+        }
     }
 }

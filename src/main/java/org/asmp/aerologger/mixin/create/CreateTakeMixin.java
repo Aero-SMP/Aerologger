@@ -35,16 +35,20 @@ public abstract class CreateTakeMixin {
     private ItemInteractionResult aerologger$onUse(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult, Operation<ItemInteractionResult> original) {
         ItemStack held = stack.copy();
         BlockTake.start(player, pos, state.getBlock());
-        ItemInteractionResult result = original.call(stack, state, level, pos, player, hand, hitResult);
+        // a click that throws must not leave the take open, or items later handed back to the player would be logged as taken off this block
+        try {
+            ItemInteractionResult result = original.call(stack, state, level, pos, player, hand, hitResult);
 
-        // belts and packagers shrink the held stack, the depot keeps the whole stack and empties the hand,
-        // on a swap that stack first grows by what the depot handed back into the same slot
-        int added = player.getItemInHand(hand) == stack ? held.getCount() - stack.getCount() : stack.isEmpty() ? held.getCount() : stack.getCount();
-        if (added > 0) {
-            held.setCount(added);
-            BlockTake.write(held, Action.ITEM_ADD);
+            // belts and packagers shrink the held stack, the depot keeps the whole stack and empties the hand,
+            // on a swap that stack first grows by what the depot handed back into the same slot
+            int added = player.getItemInHand(hand) == stack ? held.getCount() - stack.getCount() : stack.isEmpty() ? held.getCount() : stack.getCount();
+            if (added > 0) {
+                held.setCount(added);
+                BlockTake.write(held, Action.ITEM_ADD);
+            }
+            return result;
+        } finally {
+            BlockTake.end();
         }
-        BlockTake.end();
-        return result;
     }
 }
