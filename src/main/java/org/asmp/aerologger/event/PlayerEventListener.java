@@ -3,14 +3,17 @@ package org.asmp.aerologger.event;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
@@ -70,6 +73,14 @@ public class PlayerEventListener {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onDrop(ItemTossEvent event) {
         logItem(event.getPlayer(), event.getEntity().getItem().copy(), Action.DROP);
+    }
+
+    // everything a dying player spills, after other mods had the chance to keep it
+    // a deployer that kills a player takes the items into itself instead
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onDeathDrops(LivingDropsEvent event) {
+        if (!(event.getEntity() instanceof Player player) || event.getSource().getEntity() instanceof FakePlayer) return;
+        for (ItemEntity drop : event.getDrops()) logItem(player, drop.getItem().copy(), Action.DROP);
     }
 
     @SubscribeEvent
