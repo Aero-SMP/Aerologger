@@ -9,6 +9,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -26,13 +27,13 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
 public class InspectorUtil {
 
     private static final DateTimeFormatter HOVER_FORMATTER = DateTimeFormatter.ofPattern("EEE dd MMM yyyy HH:mm:ss.SSS z")
             .withZone(ZoneId.of("UTC"));
+    private static final int PAGE_SIZE = 10;
 
     public static void performInspection(ServerPlayer player, BlockPos pos, Level level) {
         String dimension = level.dimension().location().toString();
@@ -45,7 +46,7 @@ public class InspectorUtil {
                 : List.of(new LookupPos(pos, false));
 
         DatabaseManager.getLogsAt(dimension, positions)
-                .thenAccept(logs -> Objects.requireNonNull(player.getServer()).execute(() -> {
+                .thenAccept(logs -> player.server.execute(() -> {
                     if (logs.isEmpty()) {
                         player.sendSystemMessage(Component.literal("§7No logs recorded here."));
                         return;
@@ -55,136 +56,96 @@ public class InspectorUtil {
                 }));
     }
 
+    // every caller has already told the player when nothing was found, so logs is never empty here
     public static void displayLogPage(ServerPlayer player, List<LogRecord> logs, int page) {
-        if (logs.isEmpty()) {
-            player.sendSystemMessage(Component.literal("§7No logs recorded here."));
-            return;
-        }
-
-        int pageSize = 10;
-        int totalPages = (int) Math.ceil((double) logs.size() / pageSize);
+        int totalPages = (logs.size() + PAGE_SIZE - 1) / PAGE_SIZE;
         int currentPage = Math.clamp(page, 1, totalPages);
 
-        int startIndex = (currentPage - 1) * pageSize;
-        int endIndex = Math.min(startIndex + pageSize, logs.size());
-
         MutableComponent header = Component.literal("§e--- History (Page " + currentPage + "/" + totalPages + ") ");
-
-        if (currentPage > 1) {
-            header.append(Component.literal("§a[< Previous] ").withStyle(style -> style
-                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("§ePrevious Page")))
-                    .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/al page " + (currentPage - 1)))
-            ));
-        }
-
-        if (currentPage < totalPages) {
-            header.append(Component.literal("§a[Next >]").withStyle(style -> style
-                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("§eNext Page")))
-                    .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/al page " + (currentPage + 1)))
-            ));
-        }
-
-        header.append(Component.literal("§e---"));
-        player.sendSystemMessage(header);
+        if (currentPage > 1) header.append(button("§a[< Previous] ", "§ePrevious Page", ClickEvent.Action.RUN_COMMAND, "/al page " + (currentPage - 1)));
+        if (currentPage < totalPages) header.append(button("§a[Next >]", "§eNext Page", ClickEvent.Action.RUN_COMMAND, "/al page " + (currentPage + 1)));
+        player.sendSystemMessage(header.append("§e---"));
 
         long now = System.currentTimeMillis();
-
-        for (int i = startIndex; i < endIndex; i++) {
-            final int index = i;
-            LogRecord record = logs.get(index);
-
+        int endIndex = Math.min(currentPage * PAGE_SIZE, logs.size());
+        for (int i = (currentPage - 1) * PAGE_SIZE; i < endIndex; i++) {
+            LogRecord record = logs.get(i);
             String hoverTime = HOVER_FORMATTER.format(Instant.ofEpochMilli(record.time()));
-            String relativeTime = formatRelativeTime(now - record.time());
-            MutableComponent timeComponent = Component.literal("§8[" + relativeTime + " ago]")
+            MutableComponent time = Component.literal("§8[" + formatRelativeTime(now - record.time()) + " ago]")
                     .withStyle(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("§e" + hoverTime))));
 
-            MutableComponent msg = Component.empty().append(timeComponent).append(" ");
-            MutableComponent playerComp = createPlayerComponent(record);
+            player.sendSystemMessage(Component.empty().append(time).append(" ").append(describe(record, i, player.server))
+                    .append(button(" §8[" + record.x() + ", " + record.y() + ", " + record.z() + "]", "§eClick to teleport", ClickEvent.Action.RUN_COMMAND, "/tp " + record.x() + " " + record.y() + " " + record.z())));
+        }
+    }
 
-            switch (record.action()) {
-                case PLAYER_JOIN -> msg.append(Component.literal("§a+ ")).append(playerComp).append(Component.literal(" §ejoined Server"));
-                case PLAYER_LEAVE -> msg.append(Component.literal("§c- ")).append(playerComp).append(Component.literal(" §eleft Server"));
-                case SIGN_EDIT -> msg.append(Component.literal("§d✎ ")).append(playerComp).append(Component.literal(" §dedited sign §7(" + record.text() + ")"));
-                case BOOK_EDIT, BOOK_SIGN -> msg.append(Component.literal("§d✎ ")).append(playerComp)
-                        .append(Component.literal(record.action() == Action.BOOK_SIGN ? " §dsigned " : " §dedited "))
-                        .append(itemName(record.type()).withStyle(ChatFormatting.LIGHT_PURPLE))
-                        .append(Component.literal(" §7(" + record.text() + ")"));
-                case INTERACT -> {
-                    msg.append(Component.literal("§e* ")).append(playerComp).append(Component.literal(" §einteracted with "))
-                            .append(blockName(record.type()).withStyle(ChatFormatting.GRAY));
-                    if (record.other() != null) {
-                        msg.append(Component.literal(" §8(Used ")).append(itemName(record.other()).withStyle(ChatFormatting.DARK_GRAY)).append(Component.literal("§8)"));
-                    }
-                }
-                case WATERLOG, UNWATERLOG -> msg.append(Component.literal("§9~ ")).append(playerComp)
-                        .append(Component.literal(record.action() == Action.WATERLOG ? " §9waterlogged " : " §9unwaterlogged "))
-                        .append(blockName(record.type()).withStyle(ChatFormatting.GRAY));
-                case ADVANCEMENT -> {
-                    // Advancement is rebuilt from the ID in the database
-                    Component title = Optional.ofNullable(player.server.getAdvancements().get(ResourceLocation.parse(record.type())))
-                            .flatMap(advancement -> advancement.value().display())
-                            .map(DisplayInfo::getTitle)
-                            .orElse(Component.literal(record.type()));
-                    msg.append(Component.literal("§6★ ")).append(playerComp).append(Component.literal(" §6earned ")).append(title.copy().withStyle(ChatFormatting.GRAY));
-                }
-                case CHAT -> msg.append(Component.literal("§7> ")).append(playerComp).append(Component.literal("§7: ")).append(Component.literal(record.text()).withStyle(ChatFormatting.WHITE));
-                case ITEM_ADD, ITEM_REMOVE -> appendContainerAction(msg, record, record.action() == Action.ITEM_ADD, playerComp, index);
-                default -> appendBlockAction(msg, record, record.action() == Action.BREAK, playerComp, index);
+    // one chat line per action, a new action doesn't compile until it gets its own line here
+    private static MutableComponent describe(LogRecord record, int index, MinecraftServer server) {
+        MutableComponent actor = createPlayerComponent(record);
+        return switch (record.action()) {
+            case BREAK -> blockLine("§c-", actor, "§cBroke", record, index);
+            case PLACE -> blockLine("§a+", actor, "§aPlaced", record, index);
+            case WATERLOG, UNWATERLOG -> line("§9~", actor, record.action() == Action.WATERLOG ? "§9waterlogged " : "§9unwaterlogged ")
+                    .append(blockName(record.type()).withStyle(ChatFormatting.GRAY));
+            case INTERACT -> {
+                MutableComponent line = line("§e*", actor, "§einteracted with ").append(blockName(record.type()).withStyle(ChatFormatting.GRAY));
+                if (record.other() != null) line.append(" §8(Used ").append(itemName(record.other()).withStyle(ChatFormatting.DARK_GRAY)).append("§8)");
+                yield line;
             }
-
-            MutableComponent coordComp = Component.literal(" §8[" + record.x() + ", " + record.y() + ", " + record.z() + "]")
-                    .withStyle(style -> style
-                            .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("§eClick to teleport")))
-                            .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/tp " + record.x() + " " + record.y() + " " + record.z()))
-                    );
-            msg.append(coordComp);
-
-            player.sendSystemMessage(msg);
-        }
+            case SIGN_EDIT -> line("§d✎", actor, "§dedited sign §7(" + record.text() + ")");
+            case ITEM_ADD -> itemLine("§a+", actor, "§aadded", "to", record, index);
+            case ITEM_REMOVE -> itemLine("§c-", actor, "§cremoved", "from", record, index);
+            case BOOK_EDIT, BOOK_SIGN -> line("§d✎", actor, record.action() == Action.BOOK_SIGN ? "§dsigned " : "§dedited ")
+                    .append(itemName(record.type()).withStyle(ChatFormatting.LIGHT_PURPLE))
+                    .append(" §7(" + record.text() + ")");
+            case PLAYER_JOIN -> line("§a+", actor, "§ejoined Server");
+            case PLAYER_LEAVE -> line("§c-", actor, "§eleft Server");
+            case ADVANCEMENT -> {
+                // Advancement is rebuilt from the ID in the database
+                Component title = Optional.ofNullable(server.getAdvancements().get(ResourceLocation.parse(record.type())))
+                        .flatMap(advancement -> advancement.value().display())
+                        .map(DisplayInfo::getTitle)
+                        .orElse(Component.literal(record.type()));
+                yield line("§6★", actor, "§6earned ").append(title.copy().withStyle(ChatFormatting.GRAY));
+            }
+            case CHAT -> Component.literal("§7> ").append(actor).append("§7: ").append(Component.literal(record.text()).withStyle(ChatFormatting.WHITE));
+            // nothing logs these yet, they get their own wording together with their hook
+            case DROP, PICKUP, CRAFT, CONSUME, THROW, SHOOT, KILL, COMMAND -> line("§7?", actor, "§7" + record.action().id);
+        };
     }
 
-    private static void appendContainerAction(MutableComponent msg, LogRecord record, boolean isItemAdd, MutableComponent playerComp, int index) {
-        String actionIcon = isItemAdd ? "§a+" : "§c-";
-        String actionWord = isItemAdd ? "added" : "removed";
-        String actionColor = isItemAdd ? "§a" : "§c";
-        String preposition = isItemAdd ? "to" : "from";
+    // icon, who did it, then what they did
+    private static MutableComponent line(String icon, MutableComponent actor, String words) {
+        return Component.literal(icon + " ").append(actor).append(" " + words);
+    }
+
+    private static MutableComponent blockLine(String icon, MutableComponent actor, String word, LogRecord record, int index) {
+        ItemStack stack = createItemStackFromLog(record);
+        return line(icon, actor, word + " §7block ")
+                .append(itemLink(blockName(record.type()).withStyle(ChatFormatting.WHITE), stack.isEmpty() ? new ItemStack(Items.BARRIER) : stack, index));
+    }
+
+    private static MutableComponent itemLine(String icon, MutableComponent actor, String word, String preposition, LogRecord record, int index) {
         ItemStack item = record.item();
-
-        MutableComponent itemHoverComp = Component.literal("§f[")
-                .append(item.getHoverName().copy().withStyle(ChatFormatting.AQUA))
-                .append("§f]");
-
+        MutableComponent name = Component.literal("§f[").append(item.getHoverName().copy().withStyle(ChatFormatting.AQUA)).append("§f]");
         // an item whose mod was removed comes back empty and has nothing to show
-        if (!item.isEmpty()) {
-            // chat can't carry an item count over 99, the line already prints the amount
-            ItemStack hover = item.copyWithCount(1);
-            itemHoverComp.withStyle(style -> style
-                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_ITEM, new HoverEvent.ItemStackInfo(hover)))
-                    .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/al get " + index))
-            );
-        }
-
-        msg.append(Component.literal(actionIcon + " ")).append(playerComp).append(Component.literal(" " + actionColor + actionWord + " §7" + item.getCount() + "x "))
-                .append(itemHoverComp).append(Component.literal(" §7" + preposition + " ")).append(holderName(record.other()).withStyle(ChatFormatting.WHITE));
+        // chat can't carry an item count over 99, the line already prints the amount
+        if (!item.isEmpty()) name = itemLink(name, item.copyWithCount(1), index);
+        return line(icon, actor, word + " §7" + item.getCount() + "x ").append(name)
+                .append(" §7" + preposition + " ").append(holderName(record.other()).withStyle(ChatFormatting.WHITE));
     }
 
-    private static void appendBlockAction(MutableComponent msg, LogRecord record, boolean isBreak, MutableComponent playerComp, int index) {
-        String actionIcon = isBreak ? "§c-" : "§a+";
-        String actionWord = isBreak ? "Broke" : "Placed";
-        String actionColor = isBreak ? "§c" : "§a";
+    // hovering shows the logged item, clicking gives it back with /al get
+    private static MutableComponent itemLink(MutableComponent text, ItemStack hover, int index) {
+        return text.withStyle(style -> style
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_ITEM, new HoverEvent.ItemStackInfo(hover)))
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/al get " + index)));
+    }
 
-        ItemStack blockStack = createItemStackFromLog(record);
-        if (blockStack.isEmpty()) blockStack = new ItemStack(Items.BARRIER);
-
-        ItemStack finalBlockStack = blockStack;
-        MutableComponent blockComponent = blockName(record.type())
-                .withStyle(style -> style
-                        .withColor(ChatFormatting.WHITE)
-                        .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_ITEM, new HoverEvent.ItemStackInfo(finalBlockStack)))
-                        .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/al get " + index))
-                );
-
-        msg.append(Component.literal(actionIcon + " ")).append(playerComp).append(Component.literal(" " + actionColor + actionWord + " §7block ")).append(blockComponent);
+    private static MutableComponent button(String text, String hover, ClickEvent.Action action, String command) {
+        return Component.literal(text).withStyle(style -> style
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hover)))
+                .withClickEvent(new ClickEvent(action, command)));
     }
 
     // item rows give the logged stack, capped to one full stack, block rows the block's item (Stone when it has none)
@@ -199,12 +160,7 @@ public class InspectorUtil {
     private static MutableComponent createPlayerComponent(LogRecord record) {
         String playerName = record.name();
         if (record.uuid() == null) return fluidName(playerName).withStyle(ChatFormatting.GRAY);
-
-        return Component.literal(playerName).withStyle(style -> style
-                .withColor(ChatFormatting.AQUA)
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("§eClick to message §b" + playerName)))
-                .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/tell " + playerName + " "))
-        );
+        return button(playerName, "§eClick to message §b" + playerName, ClickEvent.Action.SUGGEST_COMMAND, "/tell " + playerName + " ").withStyle(ChatFormatting.AQUA);
     }
 
     // names go out as translations, so each player sees the game's real name in their own language
