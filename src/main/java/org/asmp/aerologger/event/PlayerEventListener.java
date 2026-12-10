@@ -16,6 +16,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
+import org.asmp.aerologger.util.CraftBatch;
 
 public class PlayerEventListener {
 
@@ -70,6 +71,11 @@ public class PlayerEventListener {
     public void onPickup(ItemEntityPickupEvent.Post event) {
         ItemStack original = event.getOriginalStack();
         logItem(event.getPlayer(), original.copyWithCount(original.getCount() - event.getCurrentStack().getCount()), Action.PICKUP);
+    }
+
+    @SubscribeEvent
+    public void onCraft(PlayerEvent.ItemCraftedEvent event) {
+        CraftBatch.craft(event.getEntity(), event.getCrafting());
     }
 
     private static void logItem(Player player, ItemStack stack, Action action) {
