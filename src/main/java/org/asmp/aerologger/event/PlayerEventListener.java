@@ -2,7 +2,7 @@ package org.asmp.aerologger.event;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
@@ -46,8 +46,11 @@ public class PlayerEventListener {
     // runs after other mods had the chance to cancel the death
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onKill(LivingDeathEvent event) {
-        if (!(event.getSource().getEntity() instanceof Player player)) return;
-        LivingEntity victim = event.getEntity();
+        if (event.getSource().getEntity() instanceof Player player) logKill(player, event.getEntity());
+    }
+
+    // armor stands break without dying, so their mixin logs through here too
+    public static void logKill(Player player, Entity victim) {
         BlockPos pos = victim.blockPosition();
         DatabaseManager.queueLog(new LogRecord(
                 System.currentTimeMillis(),

@@ -11,6 +11,7 @@
     "create.BlueprintCraftMixin",
     "create.CreateHolderMixin",
     "create.CreateTakeMixin",
+    "interaction.ArmorStandMixin",
     "interaction.BlockUseMixin",
     "interaction.BookInteractionMixin",
     "interaction.FluidInteractionMixin",
