@@ -4,11 +4,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.ServerChatEvent;
+import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
+import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
@@ -55,6 +58,22 @@ public class PlayerEventListener {
                 null,
                 victim.hasCustomName() || victim instanceof Player ? victim.getName().getString() : null
         ));
+    }
+
+    // runs after other mods had the chance to cancel the drop
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onDrop(ItemTossEvent event) {
+        logItem(event.getPlayer(), event.getEntity().getItem().copy(), Action.DROP);
+    }
+
+    @SubscribeEvent
+    public void onPickup(ItemEntityPickupEvent.Post event) {
+        ItemStack original = event.getOriginalStack();
+        logItem(event.getPlayer(), original.copyWithCount(original.getCount() - event.getCurrentStack().getCount()), Action.PICKUP);
+    }
+
+    private static void logItem(Player player, ItemStack stack, Action action) {
+        DatabaseManager.queueItemLog(player, player.blockPosition(), null, stack, action, System.currentTimeMillis());
     }
 
     private static void log(Player player, Action action, String type, String text) {

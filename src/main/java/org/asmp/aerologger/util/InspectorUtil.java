@@ -93,8 +93,10 @@ public class InspectorUtil {
                 yield line;
             }
             case SIGN_EDIT -> line("§d✎", actor, "§dedited sign §7(" + record.text() + ")");
-            case ITEM_ADD -> itemLine("§a+", actor, "§aadded", "to", record, index);
-            case ITEM_REMOVE -> itemLine("§c-", actor, "§cremoved", "from", record, index);
+            case ITEM_ADD -> containerLine("§a+", actor, "§aadded", "to", record, index);
+            case ITEM_REMOVE -> containerLine("§c-", actor, "§cremoved", "from", record, index);
+            case DROP -> itemLine("§c-", actor, "§cdropped", record, index);
+            case PICKUP -> itemLine("§a+", actor, "§apicked up", record, index);
             case BOOK_EDIT, BOOK_SIGN -> line("§d✎", actor, record.action() == Action.BOOK_SIGN ? "§dsigned " : "§dedited ")
                     .append(itemName(record.type()).withStyle(ChatFormatting.LIGHT_PURPLE))
                     .append(" §7(" + record.text() + ")");
@@ -115,7 +117,7 @@ public class InspectorUtil {
                 yield line;
             }
             // nothing logs these yet, they get their own wording together with their hook
-            case DROP, PICKUP, CRAFT, CONSUME, THROW, SHOOT, COMMAND -> line("§7?", actor, "§7" + record.action().id);
+            case CRAFT, CONSUME, THROW, SHOOT, COMMAND -> line("§7?", actor, "§7" + record.action().id);
         };
     }
 
@@ -130,14 +132,17 @@ public class InspectorUtil {
                 .append(itemLink(blockName(record.type()).withStyle(ChatFormatting.WHITE), stack.isEmpty() ? new ItemStack(Items.BARRIER) : stack, index));
     }
 
-    private static MutableComponent itemLine(String icon, MutableComponent actor, String word, String preposition, LogRecord record, int index) {
+    private static MutableComponent itemLine(String icon, MutableComponent actor, String word, LogRecord record, int index) {
         ItemStack item = record.item();
         MutableComponent name = Component.literal("§f[").append(item.getHoverName().copy().withStyle(ChatFormatting.AQUA)).append("§f]");
         // an item whose mod was removed comes back empty and has nothing to show
         // chat can't carry an item count over 99, the line already prints the amount
         if (!item.isEmpty()) name = itemLink(name, item.copyWithCount(1), index);
-        return line(icon, actor, word + " §7" + item.getCount() + "x ").append(name)
-                .append(" §7" + preposition + " ").append(holderName(record.other()).withStyle(ChatFormatting.WHITE));
+        return line(icon, actor, word + " §7" + item.getCount() + "x ").append(name);
+    }
+
+    private static MutableComponent containerLine(String icon, MutableComponent actor, String word, String preposition, LogRecord record, int index) {
+        return itemLine(icon, actor, word, record, index).append(" §7" + preposition + " ").append(holderName(record.other()).withStyle(ChatFormatting.WHITE));
     }
 
     // hovering shows the logged item, clicking gives it back with /al get
