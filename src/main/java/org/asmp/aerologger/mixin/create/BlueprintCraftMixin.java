@@ -24,7 +24,7 @@ public abstract class BlueprintCraftMixin {
         try {
             return original.call(player, vec, hand);
         } finally {
-            CraftBatch.end(player);
+            CraftBatch.end();
         }
     }
 }

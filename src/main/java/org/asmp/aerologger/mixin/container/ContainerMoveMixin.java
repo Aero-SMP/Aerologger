@@ -20,7 +20,9 @@ import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
+import org.asmp.aerologger.util.CraftBatch;
 import org.asmp.aerologger.util.CursorMove;
+import org.asmp.aerologger.util.ShiftClick;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -37,10 +39,6 @@ import java.util.Optional;
  */
 @Mixin(AbstractContainerMenu.class)
 public abstract class ContainerMoveMixin {
-
-    // moveItemStackTo has no player parameter for the duration of a shift-click
-    @Unique
-    private static Player aerologger$mover;
 
     // Cursor moves are written when the menu closes to handle potential mousetweaks logspam
     @Unique
@@ -108,10 +106,16 @@ public abstract class ContainerMoveMixin {
     // shift clicking out of a chest, also remembers who is clicking for the two hooks below
     @WrapOperation(method = "doClick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;quickMoveStack(Lnet/minecraft/world/entity/player/Player;I)Lnet/minecraft/world/item/ItemStack;"))
     private ItemStack aerologger$quickMove(AbstractContainerMenu menu, Player player, int index, Operation<ItemStack> original) {
-        aerologger$mover = player;
-        ItemStack before = original.call(menu, player, index);
-        aerologger$mover = null;
         Slot slot = menu.slots.get(index);
+        ShiftClick.player = player;
+        ItemStack before = ItemStack.EMPTY;
+        try {
+            before = original.call(menu, player, index);
+        } finally {
+            ShiftClick.player = null;
+            // shift clicking a crafting result crafts again until nothing comes out or the result turns into another item
+            if (CraftBatch.open() && (before.isEmpty() || !ItemStack.isSameItem(slot.getItem(), before))) CraftBatch.end();
+        }
         if (!(slot.container instanceof Inventory)) {
             ItemStack now = slot.getItem();
             int moved = before.getCount() - (ItemStack.isSameItemSameComponents(before, now) ? now.getCount() : 0);
@@ -130,14 +134,14 @@ public abstract class ContainerMoveMixin {
         }
         int added = count - target.getCount();
         original.call(target, count);
-        if (added > 0) aerologger$move(aerologger$mover, slot, target, added, false);
+        if (added > 0) aerologger$move(ShiftClick.player, slot, target, added, false);
     }
 
     // shift clicking into an empty chest slot
     @WrapOperation(method = "moveItemStackTo", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/Slot;setByPlayer(Lnet/minecraft/world/item/ItemStack;)V"))
     private void aerologger$fill(Slot slot, ItemStack stack, Operation<Void> original) {
         original.call(slot, stack);
-        if (!(slot.container instanceof Inventory)) aerologger$move(aerologger$mover, slot, stack, stack.getCount(), false);
+        if (!(slot.container instanceof Inventory)) aerologger$move(ShiftClick.player, slot, stack, stack.getCount(), false);
     }
 
     // closing the chest, opening something else or logging off, logs what this visit moved through the cursor

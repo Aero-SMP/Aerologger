@@ -12,7 +12,6 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
@@ -46,12 +45,7 @@ public class PlayerEventListener {
         log(event.getPlayer(), Action.CHAT, null, event.getRawText());
     }
 
-    // runs after other mods had the chance to cancel the death
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public void onKill(LivingDeathEvent event) {
-        if (event.getSource().getEntity() instanceof Player player) logKill(player, event.getEntity());
-    }
-
+    // kills reach this through KillMixin and PlayerDeathMixin
     // armor stands and item frames break without dying, so their mixins log through here too
     public static void logKill(Player player, Entity victim) {
         BlockPos pos = victim.blockPosition();

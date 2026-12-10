@@ -7,7 +7,6 @@
     "ServerPlayerGameModeMixin",
     "container.CompoundContainerAccessor",
     "container.ContainerMoveMixin",
-    "container.ShiftCraftMixin",
     "create.BlueprintCraftMixin",
     "create.CreateHolderMixin",
     "create.CreateTakeMixin",
@@ -21,8 +20,10 @@
     "interaction.FluidSpreadMixin",
     "interaction.ItemFrameMixin",
     "interaction.ItemTakeMixin",
+    "interaction.KillMixin",
     "interaction.LecternMenuMixin",
     "interaction.LecternMixin",
+    "interaction.PlayerDeathMixin",
     "interaction.SignTextMixin",
     "simulated.NameplateTextMixin"
   ],

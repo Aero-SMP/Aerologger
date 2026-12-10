@@ -13,18 +13,28 @@ public class CraftBatch {
 
     // null while no such click is running
     private static ItemStack total;
+    private static Player crafter;
 
+    // a blueprint click opens the batch before it crafts, a shift click opens it with its first craft
     public static void start() {
         total = ItemStack.EMPTY;
     }
 
-    public static void craft(Player player, ItemStack crafted) {
-        if (total == null) write(player, crafted.copy());
-        else total = crafted.copyWithCount(total.getCount() + crafted.getCount());
+    public static boolean open() {
+        return total != null;
     }
 
-    public static void end(Player player) {
-        if (!total.isEmpty()) write(player, total);
+    public static void craft(Player player, ItemStack crafted) {
+        if (total == null && ShiftClick.player != player) {
+            write(player, crafted.copy());
+            return;
+        }
+        crafter = player;
+        total = crafted.copyWithCount((total == null ? 0 : total.getCount()) + crafted.getCount());
+    }
+
+    public static void end() {
+        if (!total.isEmpty()) write(crafter, total);
         total = null;
     }
 
