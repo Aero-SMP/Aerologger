@@ -127,6 +127,7 @@ public class InspectorUtil {
                             .orElse(Component.literal(record.type()));
                     msg.append(Component.literal("§6★ ")).append(playerComp).append(Component.literal(" §6earned ")).append(title.copy().withStyle(ChatFormatting.GRAY));
                 }
+                case CHAT -> msg.append(Component.literal("§7> ")).append(playerComp).append(Component.literal("§7: ")).append(Component.literal(record.text()).withStyle(ChatFormatting.WHITE));
                 case ITEM_ADD, ITEM_REMOVE -> appendContainerAction(msg, record, record.action() == Action.ITEM_ADD, playerComp, index);
                 default -> appendBlockAction(msg, record, record.action() == Action.BREAK, playerComp, index);
             }

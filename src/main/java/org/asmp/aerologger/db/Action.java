@@ -24,7 +24,9 @@ public enum Action {
     KILL(30, "kill"),
     PLAYER_JOIN(40, "player-join"),
     PLAYER_LEAVE(41, "player-leave"),
-    ADVANCEMENT(42, "advancement");
+    ADVANCEMENT(42, "advancement"),
+    CHAT(50, "chat"),
+    COMMAND(51, "command");
 
     public final int code;
     public final String id;
@@ -36,7 +38,12 @@ public enum Action {
 
     // join, leave and advancement (the 40s) are stored in their own player_events table
     public boolean isPlayerEvent() {
-        return code >= 40;
+        return code / 10 == 4;
+    }
+
+    // chat and commands (the 50s) are stored in their own messages table
+    public boolean isMessage() {
+        return code / 10 == 5;
     }
 
     public static Action byCode(int code) {

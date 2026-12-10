@@ -40,7 +40,8 @@ public class DatabaseManager {
 
     // users with a uuid are players, keyed by uuid so a renamed player keeps one id
     // users without one are non-player actors such as flowing water, keyed by their id such as minecraft:water
-    // joins, leaves and advancements go to player_events, they have no block for the actions position index to find
+    // joins, leaves and advancements go to player_events, chat and commands to messages
+    // neither has a block for the actions position index to find
     private static final String SCHEMA = """
             CREATE TABLE users (id INTEGER PRIMARY KEY, uuid TEXT, name TEXT NOT NULL);
             CREATE UNIQUE INDEX users_uuid ON users(uuid) WHERE uuid IS NOT NULL;
@@ -69,11 +70,11 @@ public class DatabaseManager {
                 user INTEGER NOT NULL,
                 level INTEGER NOT NULL,
                 x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL,
-                kind INTEGER NOT NULL,
+                action INTEGER NOT NULL,
                 text TEXT NOT NULL
             );
             CREATE INDEX messages_user ON messages(user, time);
-            CREATE INDEX messages_time ON messages(time);
+            CREATE INDEX messages_time ON messages(level, time);
             CREATE TABLE player_events (
                 time INTEGER NOT NULL,
                 user INTEGER NOT NULL,
@@ -90,6 +91,7 @@ public class DatabaseManager {
     // writer thread only
     private static PreparedStatement insertAction;
     private static PreparedStatement insertPlayerEvent;
+    private static PreparedStatement insertMessage;
     private static PreparedStatement upsertPlayer;
     private static PreparedStatement upsertActor;
     private static PreparedStatement upsertLevel;
@@ -153,6 +155,7 @@ public class DatabaseManager {
 
             insertAction = writeConnection.prepareStatement("INSERT INTO actions(time, user, level, x, y, z, action, type, other, amount, nbt, text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
             insertPlayerEvent = writeConnection.prepareStatement("INSERT INTO player_events(time, user, level, x, y, z, action, type) VALUES(?,?,?,?,?,?,?,?)");
+            insertMessage = writeConnection.prepareStatement("INSERT INTO messages(time, user, level, x, y, z, action, text) VALUES(?,?,?,?,?,?,?,?)");
             // the update on conflict is what makes RETURNING give back the existing id, for players it also stores a new name
             upsertPlayer = writeConnection.prepareStatement("INSERT INTO users(uuid, name) VALUES(?, ?) ON CONFLICT(uuid) WHERE uuid IS NOT NULL DO UPDATE SET name = excluded.name RETURNING id");
             upsertActor = writeConnection.prepareStatement("INSERT INTO users(name) VALUES(?) ON CONFLICT(name) WHERE uuid IS NULL DO UPDATE SET name = excluded.name RETURNING id");
@@ -215,8 +218,8 @@ public class DatabaseManager {
             writeConnection.setAutoCommit(false);
 
             for (LogRecord record : batch) {
-                // join, leave and advancement rows do not have block or item info
-                PreparedStatement insert = record.action().isPlayerEvent() ? insertPlayerEvent : insertAction;
+                // join, leave, advancement and chat rows do not have block or item info
+                PreparedStatement insert = record.action().isPlayerEvent() ? insertPlayerEvent : record.action().isMessage() ? insertMessage : insertAction;
                 insert.setLong(1, record.time());
                 insert.setInt(2, userId(record.uuid(), record.name()));
                 insert.setInt(3, nameId(levelIds, upsertLevel, record.level()));
@@ -224,7 +227,11 @@ public class DatabaseManager {
                 insert.setInt(5, record.y());
                 insert.setInt(6, record.z());
                 insert.setInt(7, record.action().code);
-                insert.setObject(8, record.type() == null ? null : nameId(materialIds, upsertMaterial, record.type()));
+                if (insert == insertMessage) {
+                    insert.setString(8, record.text());
+                } else {
+                    insert.setObject(8, record.type() == null ? null : nameId(materialIds, upsertMaterial, record.type()));
+                }
                 if (insert == insertAction) {
                     insert.setObject(9, record.other() == null ? null : nameId(materialIds, upsertMaterial, record.other()));
                     insert.setObject(10, record.item() == null ? null : record.item().getCount());
@@ -236,6 +243,7 @@ public class DatabaseManager {
 
             insertAction.executeBatch();
             insertPlayerEvent.executeBatch();
+            insertMessage.executeBatch();
             writeConnection.commit();
             writeConnection.setAutoCommit(true);
         } catch (SQLException e) {
@@ -248,6 +256,7 @@ public class DatabaseManager {
             try {
                 insertAction.clearBatch();
                 insertPlayerEvent.clearBatch();
+                insertMessage.clearBatch();
                 writeConnection.rollback();
                 writeConnection.setAutoCommit(true);
             } catch (SQLException ignored) {}
@@ -325,6 +334,13 @@ public class DatabaseManager {
             FROM player_events a%s
             JOIN users u ON u.id = a.user
             LEFT JOIN materials t ON t.id = a.type
+            WHERE\s""";
+
+    // same as above for chat and command rows, which only have text
+    private static final String MESSAGE_SELECT = """
+            SELECT a.time, u.uuid, u.name, a.x, a.y, a.z, a.action, NULL AS type, NULL AS other, NULL AS amount, a.text
+            FROM messages a%s
+            JOIN users u ON u.id = a.user
             WHERE\s""";
 
     // item rows get their stack rebuilt here, off the server thread, parsing each distinct nbt row once
@@ -459,11 +475,10 @@ public class DatabaseManager {
             }
 
             boolean byUser = user != null && !user.isEmpty();
-            // joins, leaves and advancements are only searched when asked for with action.
-            boolean playerEvents = action != null && action.isPlayerEvent();
+            // joins, leaves, advancements and chat are only searched when asked for with action.
             // without the index hint SQLite walks the level's rows by time and filters the user out of them, a full scan for a rare player
-            String select = playerEvents
-                    ? PLAYER_EVENT_SELECT.formatted(byUser ? " INDEXED BY player_events_user" : "")
+            String select = action != null && action.isPlayerEvent() ? PLAYER_EVENT_SELECT.formatted(byUser ? " INDEXED BY player_events_user" : "")
+                    : action != null && action.isMessage() ? MESSAGE_SELECT.formatted(byUser ? " INDEXED BY messages_user" : "")
                     : SELECT.formatted(byUser ? " INDEXED BY actions_user" : "");
             StringBuilder sql = new StringBuilder(select + "a.level = (SELECT id FROM levels WHERE name = ?)");
             List<Object> args = new ArrayList<>();
