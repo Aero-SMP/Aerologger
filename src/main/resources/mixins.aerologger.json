@@ -14,10 +14,13 @@
     "interaction.ArmorStandMixin",
     "interaction.BlockUseMixin",
     "interaction.BookInteractionMixin",
+    "interaction.ChiseledBookshelfMixin",
     "interaction.FluidInteractionMixin",
     "interaction.FluidSpreadMixin",
     "interaction.ItemFrameMixin",
     "interaction.ItemTakeMixin",
+    "interaction.LecternMenuMixin",
+    "interaction.LecternMixin",
     "interaction.SignTextMixin",
     "simulated.NameplateTextMixin"
   ],

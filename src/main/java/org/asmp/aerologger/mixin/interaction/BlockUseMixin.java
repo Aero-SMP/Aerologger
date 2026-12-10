@@ -10,6 +10,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.ChiseledBookShelfBlock;
 import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -45,6 +46,8 @@ public abstract class BlockUseMixin {
         Block block = blockstate.getBlock();
         // Signs edits are logged through SignTextMixin
         if (block instanceof SignBlock) return;
+        // taking a book out of a chiseled bookshelf is logged as an item row through ChiseledBookshelfMixin
+        if (block instanceof ChiseledBookShelfBlock) return;
 
         aerologger$logUse(player, level, hitResult.getBlockPos(), blockstate, null);
     }
