@@ -98,6 +98,7 @@ public class InspectorUtil {
             case DROP -> itemLine("§c-", actor, "§cdropped", record, index);
             case PICKUP -> itemLine("§a+", actor, "§apicked up", record, index);
             case CRAFT -> itemLine("§e*", actor, "§ecrafted", record, index);
+            case CONSUME -> itemLine("§e*", actor, "§econsumed", record, index);
             case BOOK_EDIT, BOOK_SIGN -> line("§d✎", actor, record.action() == Action.BOOK_SIGN ? "§dsigned " : "§dedited ")
                     .append(itemName(record.type()).withStyle(ChatFormatting.LIGHT_PURPLE))
                     .append(" §7(" + record.text() + ")");
@@ -118,7 +119,7 @@ public class InspectorUtil {
                 yield line;
             }
             // nothing logs these yet, they get their own wording together with their hook
-            case CONSUME, THROW, SHOOT, COMMAND -> line("§7?", actor, "§7" + record.action().id);
+            case THROW, SHOOT, COMMAND -> line("§7?", actor, "§7" + record.action().id);
         };
     }
 

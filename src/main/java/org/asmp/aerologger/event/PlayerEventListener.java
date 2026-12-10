@@ -5,11 +5,13 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.UseAnim;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -76,6 +78,15 @@ public class PlayerEventListener {
     @SubscribeEvent
     public void onCraft(PlayerEvent.ItemCraftedEvent event) {
         CraftBatch.craft(event.getEntity(), event.getCrafting());
+    }
+
+    // spyglasses and goat horns finish a use too, only eating and drinking counts
+    @SubscribeEvent
+    public void onConsume(LivingEntityUseItemEvent.Finish event) {
+        if (!(event.getEntity() instanceof Player player)) return;
+        UseAnim animation = event.getItem().getUseAnimation();
+        if (animation != UseAnim.EAT && animation != UseAnim.DRINK) return;
+        logItem(player, event.getItem().copyWithCount(1), Action.CONSUME);
     }
 
     private static void logItem(Player player, ItemStack stack, Action action) {
