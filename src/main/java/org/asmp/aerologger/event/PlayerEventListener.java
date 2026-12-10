@@ -1,10 +1,13 @@
 package org.asmp.aerologger.event;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.ServerChatEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.AdvancementEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import org.asmp.aerologger.db.Action;
@@ -32,6 +35,26 @@ public class PlayerEventListener {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onChat(ServerChatEvent event) {
         log(event.getPlayer(), Action.CHAT, null, event.getRawText());
+    }
+
+    // runs after other mods had the chance to cancel the death
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onKill(LivingDeathEvent event) {
+        if (!(event.getSource().getEntity() instanceof Player player)) return;
+        LivingEntity victim = event.getEntity();
+        BlockPos pos = victim.blockPosition();
+        DatabaseManager.queueLog(new LogRecord(
+                System.currentTimeMillis(),
+                player.getUUID(),
+                player.getGameProfile().getName(),
+                victim.level().dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                Action.KILL,
+                BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType()).toString(),
+                null,
+                null,
+                victim.hasCustomName() || victim instanceof Player ? victim.getName().getString() : null
+        ));
     }
 
     private static void log(Player player, Action action, String type, String text) {
