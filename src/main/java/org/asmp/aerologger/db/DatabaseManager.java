@@ -21,8 +21,12 @@ import java.sql.*;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.stream.Collectors;
@@ -328,9 +332,10 @@ public class DatabaseManager {
             LEFT JOIN nbt n ON n.id = a.nbt
             WHERE\s""";
 
-    // same columns readRows reads for a non-item row, aliased a so the lookup filters apply unchanged
+    // same columns in the same order as SELECT, so a lookup can join the tables with UNION ALL
+    // aliased a so the lookup filters apply unchanged
     private static final String PLAYER_EVENT_SELECT = """
-            SELECT a.time, u.uuid, u.name, a.x, a.y, a.z, a.action, t.name AS type, NULL AS other, NULL AS amount, NULL AS text
+            SELECT a.time, u.uuid, u.name, a.x, a.y, a.z, a.action, t.name AS type, NULL AS other, NULL AS amount, NULL AS nbt, NULL AS data, NULL AS text
             FROM player_events a%s
             JOIN users u ON u.id = a.user
             LEFT JOIN materials t ON t.id = a.type
@@ -338,10 +343,16 @@ public class DatabaseManager {
 
     // same as above for chat and command rows, which only have text
     private static final String MESSAGE_SELECT = """
-            SELECT a.time, u.uuid, u.name, a.x, a.y, a.z, a.action, NULL AS type, NULL AS other, NULL AS amount, a.text
+            SELECT a.time, u.uuid, u.name, a.x, a.y, a.z, a.action, NULL AS type, NULL AS other, NULL AS amount, NULL AS nbt, NULL AS data, a.text
             FROM messages a%s
             JOIN users u ON u.id = a.user
             WHERE\s""";
+
+    // what a lookup reads for an action, the index a user. lookup needs there, and whether its rows have a block or item
+    private record Table(String select, String userIndex, boolean hasType) {}
+    private static final Table ACTIONS = new Table(SELECT, "actions_user", true);
+    private static final Table PLAYER_EVENTS = new Table(PLAYER_EVENT_SELECT, "player_events_user", true);
+    private static final Table MESSAGES = new Table(MESSAGE_SELECT, "messages_user", false);
 
     // item rows get their stack rebuilt here, off the server thread, parsing each distinct nbt row once
     // a row with an action code this build doesn't know (written by a newer build or an import) throws, and the lookups catch it
@@ -459,100 +470,117 @@ public class DatabaseManager {
         }
     }
 
-    public static CompletableFuture<List<LogRecord>> advancedLookup(String dimension, BlockPos pos, String user, Integer radius, String timeMin, String timeMax, Action action, List<String> includes, List<String> excludes) {
+    // the rows found, or the typed users, blocks and items nothing was ever logged under, which stop the lookup
+    public record Lookup(List<LogRecord> rows, List<String> unknown) {}
+
+    // since and until are epoch millis with 0 for no limit, radius 0 is the player's own block
+    public static CompletableFuture<Lookup> advancedLookup(String dimension, BlockPos pos, List<String> users, Integer radius, long since, long until, List<Action> actions, List<String> includes, List<String> excludes) {
         return CompletableFuture.supplyAsync(() -> {
-            if (readConnection == null) return List.of();
+            if (readConnection == null) return new Lookup(List.of(), List.of());
 
-            long minLimit = 0;
-            long maxLimit = 0;
-            long now = System.currentTimeMillis();
+            try {
+                List<String> unknown = new ArrayList<>();
+                List<Integer> userIds = ids("users", "name COLLATE NOCASE", users, unknown);
+                List<Integer> includeIds = ids("materials", "name", materialNames(includes), unknown);
+                List<Integer> excludeIds = ids("materials", "name", materialNames(excludes), unknown);
+                if (!unknown.isEmpty()) return new Lookup(List.of(), unknown);
 
-            if (timeMin != null) {
-                minLimit = now - parseTimeOffset(timeMin);
-            }
-            if (timeMax != null) {
-                maxLimit = now - parseTimeOffset(timeMax);
-            }
-
-            boolean byUser = user != null && !user.isEmpty();
-            // joins, leaves, advancements and chat are only searched when asked for with action.
-            // without the index hint SQLite walks the level's rows by time and filters the user out of them, a full scan for a rare player
-            String select = action != null && action.isPlayerEvent() ? PLAYER_EVENT_SELECT.formatted(byUser ? " INDEXED BY player_events_user" : "")
-                    : action != null && action.isMessage() ? MESSAGE_SELECT.formatted(byUser ? " INDEXED BY messages_user" : "")
-                    : SELECT.formatted(byUser ? " INDEXED BY actions_user" : "");
-            StringBuilder sql = new StringBuilder(select + "a.level = (SELECT id FROM levels WHERE name = ?)");
-            List<Object> args = new ArrayList<>();
-            args.add(dimension);
-
-            if (minLimit > 0) {
-                sql.append(" AND a.time >= ?");
-                args.add(minLimit);
-            }
-            if (maxLimit > 0) {
-                sql.append(" AND a.time <= ?");
-                args.add(maxLimit);
-            }
-            if (radius != null && radius > 0) {
-                sql.append(" AND a.x >= ? AND a.x <= ? AND a.y >= ? AND a.y <= ? AND a.z >= ? AND a.z <= ?");
-                args.addAll(List.of(
-                        pos.getX() - radius, pos.getX() + radius,
-                        pos.getY() - radius, pos.getY() + radius,
-                        pos.getZ() - radius, pos.getZ() + radius
-                ));
-            }
-            if (byUser) {
-                sql.append(" AND a.user IN (SELECT id FROM users WHERE name = ? COLLATE NOCASE)");
-                args.add(user);
-            }
-            if (action != null) {
-                sql.append(" AND a.action = ?");
-                args.add(action.code);
-            }
-            if (!includes.isEmpty()) {
-                sql.append(" AND a.type IN ").append(materialIds(includes, args));
-            }
-            if (!excludes.isEmpty()) {
-                // join and leave rows have no type and stay in the results
-                sql.append(" AND (a.type IS NULL OR a.type NOT IN ").append(materialIds(excludes, args)).append(")");
-            }
-
-            sql.append(" ORDER BY a.time DESC LIMIT 200");
-
-            try (PreparedStatement stmt = readConnection.prepareStatement(sql.toString())) {
-                for (int i = 0; i < args.size(); i++) {
-                    stmt.setObject(i + 1, args.get(i));
+                // joins, leaves, advancements and chat are only searched when asked for with action.
+                Map<Table, List<Integer>> tables = new LinkedHashMap<>();
+                if (actions.isEmpty()) tables.put(ACTIONS, List.of());
+                for (Action action : actions) {
+                    tables.computeIfAbsent(action.isPlayerEvent() ? PLAYER_EVENTS : action.isMessage() ? MESSAGES : ACTIONS, table -> new ArrayList<>()).add(action.code);
                 }
-                return readRows(stmt, dimension);
+
+                List<String> parts = new ArrayList<>();
+                List<Object> args = new ArrayList<>();
+                for (Map.Entry<Table, List<Integer>> entry : tables.entrySet()) {
+                    Table table = entry.getKey();
+                    // chat has no block or item, so an include never matches it and an exclude never removes it
+                    if (!table.hasType() && !includeIds.isEmpty()) continue;
+
+                    // without the index hint SQLite walks the level's rows by time and filters the user out of them, a full scan for a rare player
+                    StringBuilder sql = new StringBuilder(table.select().formatted(userIds.isEmpty() ? "" : " INDEXED BY " + table.userIndex()));
+                    sql.append("a.level = (SELECT id FROM levels WHERE name = ?)");
+                    args.add(dimension);
+                    if (since > 0) {
+                        sql.append(" AND a.time >= ?");
+                        args.add(since);
+                    }
+                    if (until > 0) {
+                        sql.append(" AND a.time <= ?");
+                        args.add(until);
+                    }
+                    if (radius != null) {
+                        sql.append(" AND a.x >= ? AND a.x <= ? AND a.y >= ? AND a.y <= ? AND a.z >= ? AND a.z <= ?");
+                        args.addAll(List.of(
+                                pos.getX() - radius, pos.getX() + radius,
+                                pos.getY() - radius, pos.getY() + radius,
+                                pos.getZ() - radius, pos.getZ() + radius
+                        ));
+                    }
+                    in(sql, "a.user", userIds, args);
+                    in(sql, "a.action", entry.getValue(), args);
+                    if (table.hasType()) {
+                        in(sql, "a.type", includeIds, args);
+                        if (!excludeIds.isEmpty()) {
+                            // join and leave rows have no type and stay in the results
+                            sql.append(" AND (a.type IS NULL OR a.type NOT IN (").append(placeholders(excludeIds.size())).append("))");
+                            args.addAll(excludeIds);
+                        }
+                    }
+                    parts.add(sql.toString());
+                }
+                if (parts.isEmpty()) return new Lookup(List.of(), List.of());
+
+                try (PreparedStatement stmt = readConnection.prepareStatement(String.join(" UNION ALL ", parts) + " ORDER BY 1 DESC LIMIT 200")) {
+                    for (int i = 0; i < args.size(); i++) {
+                        stmt.setObject(i + 1, args.get(i));
+                    }
+                    return new Lookup(readRows(stmt, dimension), List.of());
+                }
             } catch (SQLException | RuntimeException e) {
                 DebugLogger.log("Advanced Lookup Failed:", e);
-                return List.of();
+                return new Lookup(List.of(), List.of());
             }
         });
     }
 
-    // ids are stored lowercase, typed ones without a namespace mean minecraft
-    private static String materialIds(List<String> typed, List<Object> args) {
-        for (String id : typed) {
-            String lower = id.toLowerCase();
-            args.add(lower.contains(":") ? lower : "minecraft:" + lower);
+    // ids of the typed names, a name that matches nothing goes to unknown
+    private static List<Integer> ids(String table, String column, List<String> names, List<String> unknown) throws SQLException {
+        List<Integer> ids = new ArrayList<>();
+        if (names.isEmpty()) return ids;
+
+        Set<String> found = new HashSet<>();
+        try (PreparedStatement stmt = readConnection.prepareStatement("SELECT id, name FROM " + table + " WHERE " + column + " IN (" + placeholders(names.size()) + ")")) {
+            for (int i = 0; i < names.size(); i++) {
+                stmt.setString(i + 1, names.get(i));
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getInt(1));
+                    found.add(rs.getString(2).toLowerCase(Locale.ROOT));
+                }
+            }
         }
-        return "(SELECT id FROM materials WHERE name IN (" + String.join(",", Collections.nCopies(typed.size(), "?")) + "))";
+        for (String name : names) {
+            if (!found.contains(name.toLowerCase(Locale.ROOT))) unknown.add(name);
+        }
+        return ids;
     }
 
-    private static long parseTimeOffset(String t) {
-        long multiplier = 1000L;
-        if (t.endsWith("yr")) multiplier = 31536000000L;
-        else if (t.endsWith("mo")) multiplier = 2592000000L;
-        else if (t.endsWith("w")) multiplier = 604800000L;
-        else if (t.endsWith("d")) multiplier = 86400000L;
-        else if (t.endsWith("h")) multiplier = 3600000L;
-        else if (t.endsWith("m")) multiplier = 60000L;
+    // ids are stored lowercase, typed ones without a namespace mean minecraft
+    private static List<String> materialNames(List<String> typed) {
+        return typed.stream().map(id -> id.toLowerCase(Locale.ROOT)).map(id -> id.contains(":") ? id : "minecraft:" + id).toList();
+    }
 
-        try {
-            long amount = Long.parseLong(t.replaceAll("[^0-9]", ""));
-            return amount * multiplier;
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+    private static void in(StringBuilder sql, String column, List<Integer> values, List<Object> args) {
+        if (values.isEmpty()) return;
+        sql.append(" AND ").append(column).append(" IN (").append(placeholders(values.size())).append(")");
+        args.addAll(values);
+    }
+
+    private static String placeholders(int count) {
+        return String.join(",", Collections.nCopies(count, "?"));
     }
 }

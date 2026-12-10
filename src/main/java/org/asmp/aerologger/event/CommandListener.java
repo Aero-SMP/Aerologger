@@ -22,48 +22,66 @@ import org.asmp.aerologger.util.InspectorCache;
 import org.asmp.aerologger.util.InspectorUtil;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Objects;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class CommandListener {
+
+    // a filter can be shortened to any start of its name, so u. is user. and t. or time. is timemin. like GriefLogger's time.
+    private static final List<String> FILTERS = List.of("user", "action", "radius", "include", "exclude", "timemin", "timemax");
+    // 30s 5m 2h 1d 1w 1mo 1yr, a plain number is seconds
+    private static final Pattern TIME = Pattern.compile("(\\d+)(s|m|h|d|w|mo|yr)?");
 
     private static final SuggestionProvider<CommandSourceStack> LOOKUP_SUGGESTIONS = (context, builder) -> {
         String input = builder.getRemaining();
         int lastSpace = input.lastIndexOf(' ');
-        String currentToken = lastSpace == -1 ? input : input.substring(lastSpace + 1);
-        String prefix = currentToken.toLowerCase();
+        String token = input.substring(lastSpace + 1);
+        int dot = token.indexOf('.');
+        String filter = dot < 0 ? null : filter(token.substring(0, dot));
 
-        // Shift the builder to only replace the word currently being typed
-        SuggestionsBuilder word = builder.createOffset(builder.getStart() + lastSpace + 1);
+        // only the value being typed is replaced, the part after the dot or after the last comma of a list
+        int start = filter == null ? 0 : Math.max(dot, token.lastIndexOf(',')) + 1;
+        SuggestionsBuilder word = builder.createOffset(builder.getStart() + lastSpace + 1 + start);
+        String typed = token.substring(start).toLowerCase(Locale.ROOT);
 
         // every user in the database, read off the server thread and handed back to it to send
-        if (prefix.startsWith("user.")) {
-            return DatabaseManager.getUserNames(prefix.substring(5)).thenApplyAsync(names -> {
-                for (String name : names) word.suggest("user." + name);
+        if ("user".equals(filter)) {
+            return DatabaseManager.getUserNames(typed).thenApplyAsync(names -> {
+                for (String name : names) word.suggest(name);
                 return word.build();
             }, context.getSource().getServer());
         }
 
-        List<String> suggestions = new ArrayList<>();
-        if (prefix.startsWith("action.")) {
-            for (Action action : Action.values()) suggestions.add("action." + action.id);
-        } else if (prefix.startsWith("include.") || prefix.startsWith("exclude.")) {
-            String base = prefix.startsWith("include.") ? "include." : "exclude.";
-            BuiltInRegistries.BLOCK.keySet().forEach(loc -> suggestions.add(base + loc.toString()));
-        } else if (prefix.startsWith("timemin.") || prefix.startsWith("timemax.")) {
-            String base = prefix.startsWith("timemin.") ? "timemin." : "timemax.";
-            suggestions.addAll(List.of(base + "1s", base + "1m", base + "1h", base + "1d", base + "1w", base + "1mo", base + "1yr"));
-        } else {
-            suggestions.addAll(List.of("user.", "radius.", "include.", "exclude.", "timemin.", "timemax.", "action."));
+        List<String> options = new ArrayList<>();
+        if (filter == null) {
+            for (String name : FILTERS) options.add(name + ".");
+        } else switch (filter) {
+            case "action" -> {
+                for (Action action : Action.values()) options.add(action.id);
+            }
+            case "include", "exclude" -> BuiltInRegistries.BLOCK.keySet().forEach(id -> options.add(id.toString()));
+            case "timemin", "timemax" -> options.addAll(List.of("1s", "1m", "1h", "1d", "1w", "1mo", "1yr"));
         }
 
-        for (String suggestion : suggestions) {
-            if (suggestion.toLowerCase().startsWith(prefix)) {
-                word.suggest(suggestion);
-            }
+        // typing stone also finds the id with the minecraft namespace
+        for (String option : options) {
+            if (option.startsWith(typed) || option.startsWith("minecraft:" + typed)) word.suggest(option);
         }
         return word.buildFuture();
     };
+
+    // null when what was typed before the dot is not the start of a filter name
+    private static String filter(String typed) {
+        if (typed.isEmpty()) return null;
+        String lower = typed.toLowerCase(Locale.ROOT);
+        for (String name : FILTERS) {
+            if (name.startsWith(lower)) return name;
+        }
+        return null;
+    }
 
     @SubscribeEvent
     public void onRegisterCommands(RegisterCommandsEvent event) {
@@ -117,32 +135,57 @@ public class CommandListener {
     private int executeAdvancedLookup(CommandContext<CommandSourceStack> context) {
         try {
             ServerPlayer player = context.getSource().getPlayerOrException();
-            String query = StringArgumentType.getString(context, "query");
 
-            String user = null;
+            List<String> users = new ArrayList<>();
             Integer radius = null;
-            String timeMin = null;
-            String timeMax = null;
-            Action action = null;
+            long since = 0;
+            long until = 0;
+            List<Action> actions = new ArrayList<>();
             List<String> includes = new ArrayList<>();
             List<String> excludes = new ArrayList<>();
+            long now = System.currentTimeMillis();
 
-            String[] args = query.split(" ");
-            for (String arg : args) {
-                if (arg.startsWith("user.")) user = arg.substring(5);
-                else if (arg.startsWith("radius.")) radius = Integer.parseInt(arg.substring(7));
-                else if (arg.startsWith("timemin.")) timeMin = arg.substring(8);
-                else if (arg.startsWith("timemax.")) timeMax = arg.substring(8);
-                else if (arg.startsWith("action.")) {
-                    String id = arg.substring(7);
-                    action = Action.byId(id);
-                    if (action == null) {
-                        context.getSource().sendFailure(Component.literal("§cUnknown action: " + id));
-                        return 0;
+            for (String arg : StringArgumentType.getString(context, "query").split(" ")) {
+                if (arg.isEmpty()) continue;
+                int dot = arg.indexOf('.');
+                String filter = dot < 0 ? null : filter(arg.substring(0, dot));
+                String value = arg.substring(dot + 1);
+                List<String> values = Arrays.stream(value.split(",")).filter(part -> !part.isEmpty()).toList();
+                // a mistyped filter would otherwise be skipped and the lookup would search more than asked
+                if (filter == null || values.isEmpty()) return fail(context, "Unknown filter: " + arg);
+
+                switch (filter) {
+                    case "user" -> users.addAll(values);
+                    case "include" -> includes.addAll(values);
+                    case "exclude" -> excludes.addAll(values);
+                    case "action" -> {
+                        for (String id : values) {
+                            Action action = Action.byId(id.toLowerCase(Locale.ROOT));
+                            if (action == null) return fail(context, "Unknown action: " + id);
+                            actions.add(action);
+                        }
+                    }
+                    case "radius" -> {
+                        if (!value.matches("\\d+")) return fail(context, "Unknown filter: " + arg);
+                        radius = Integer.parseInt(value);
+                    }
+                    case "timemin", "timemax" -> {
+                        Matcher time = TIME.matcher(value);
+                        if (!time.matches()) return fail(context, "Unknown filter: " + arg);
+                        long unit = switch (time.group(2) == null ? "s" : time.group(2)) {
+                            case "m" -> 60_000L;
+                            case "h" -> 3_600_000L;
+                            case "d" -> 86_400_000L;
+                            case "w" -> 604_800_000L;
+                            case "mo" -> 2_592_000_000L;
+                            case "yr" -> 31_536_000_000L;
+                            default -> 1_000L;
+                        };
+                        long at = now - Long.parseLong(time.group(1)) * unit;
+                        if (filter.equals("timemin")) since = at;
+                        else until = at;
                     }
                 }
-                else if (arg.startsWith("include.")) includes.add(arg.substring(8));
-                else if (arg.startsWith("exclude.")) excludes.add(arg.substring(8));
             }
 
             player.sendSystemMessage(Component.literal("§e[AeroLogger] Performing advanced lookup..."));
@@ -150,9 +193,14 @@ public class CommandListener {
             DatabaseManager.advancedLookup(
                     player.level().dimension().location().toString(),
                     player.blockPosition(),
-                    user, radius, timeMin, timeMax, action, includes, excludes
-            ).thenAccept(logs -> Objects.requireNonNull(player.getServer()).execute(() -> {
-                if (logs == null || logs.isEmpty()) {
+                    users, radius, since, until, actions, includes, excludes
+            ).thenAccept(lookup -> player.server.execute(() -> {
+                if (!lookup.unknown().isEmpty()) {
+                    player.sendSystemMessage(Component.literal("§cNothing was ever logged for: " + String.join(", ", lookup.unknown())));
+                    return;
+                }
+                List<LogRecord> logs = lookup.rows();
+                if (logs.isEmpty()) {
                     player.sendSystemMessage(Component.literal("§cNo results found matching those filters."));
                     return;
                 }
@@ -165,6 +213,11 @@ public class CommandListener {
             context.getSource().sendFailure(Component.literal("§cFailed to perform lookup: " + e.getMessage()));
         }
         return 1;
+    }
+
+    private static int fail(CommandContext<CommandSourceStack> context, String message) {
+        context.getSource().sendFailure(Component.literal("§c" + message));
+        return 0;
     }
 
     private int giveInspectedItem(CommandContext<CommandSourceStack> context) {
