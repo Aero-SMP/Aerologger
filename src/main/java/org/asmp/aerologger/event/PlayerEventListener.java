@@ -49,7 +49,7 @@ public class PlayerEventListener {
         if (event.getSource().getEntity() instanceof Player player) logKill(player, event.getEntity());
     }
 
-    // armor stands break without dying, so their mixin logs through here too
+    // armor stands and item frames break without dying, so their mixins log through here too
     public static void logKill(Player player, Entity victim) {
         BlockPos pos = victim.blockPosition();
         DatabaseManager.queueLog(new LogRecord(
