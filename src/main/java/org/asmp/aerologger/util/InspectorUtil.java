@@ -61,11 +61,6 @@ public class InspectorUtil {
         int totalPages = (logs.size() + PAGE_SIZE - 1) / PAGE_SIZE;
         int currentPage = Math.clamp(page, 1, totalPages);
 
-        MutableComponent header = Component.literal("§e--- History (Page " + currentPage + "/" + totalPages + ") ");
-        if (currentPage > 1) header.append(button("§a[< Previous] ", "§ePrevious Page", ClickEvent.Action.RUN_COMMAND, "/al page " + (currentPage - 1)));
-        if (currentPage < totalPages) header.append(button("§a[Next >]", "§eNext Page", ClickEvent.Action.RUN_COMMAND, "/al page " + (currentPage + 1)));
-        player.sendSystemMessage(header.append("§e---"));
-
         long now = System.currentTimeMillis();
         int endIndex = Math.min(currentPage * PAGE_SIZE, logs.size());
         for (int i = (currentPage - 1) * PAGE_SIZE; i < endIndex; i++) {
@@ -77,6 +72,12 @@ public class InspectorUtil {
             player.sendSystemMessage(Component.empty().append(time).append(" ").append(describe(record, i, player.server))
                     .append(button(" §8[" + record.x() + ", " + record.y() + ", " + record.z() + "]", "§eClick to teleport", ClickEvent.Action.RUN_COMMAND, "/tp " + record.x() + " " + record.y() + " " + record.z())));
         }
+
+        // Move paging below
+        MutableComponent footer = Component.literal("§e--- History (Page " + currentPage + "/" + totalPages + ") ");
+        if (currentPage > 1) footer.append(button("§a[< Previous] ", "§ePrevious Page", ClickEvent.Action.RUN_COMMAND, "/al page " + (currentPage - 1)));
+        if (currentPage < totalPages) footer.append(button("§a[Next >]", "§eNext Page", ClickEvent.Action.RUN_COMMAND, "/al page " + (currentPage + 1)));
+        player.sendSystemMessage(footer.append("§e---"));
     }
 
     // one chat line per action, a new action doesn't compile until it gets its own line here
