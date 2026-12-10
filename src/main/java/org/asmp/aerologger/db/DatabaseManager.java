@@ -321,7 +321,7 @@ public class DatabaseManager {
 
     // same columns readRows reads for a non-item row, aliased a so the lookup filters apply unchanged
     private static final String PLAYER_EVENT_SELECT = """
-            SELECT a.time, u.uuid, u.name, a.x, a.y, a.z, a.action, t.name AS type, NULL AS other, NULL AS text
+            SELECT a.time, u.uuid, u.name, a.x, a.y, a.z, a.action, t.name AS type, NULL AS other, NULL AS amount, NULL AS text
             FROM player_events a%s
             JOIN users u ON u.id = a.user
             LEFT JOIN materials t ON t.id = a.type
@@ -340,7 +340,7 @@ public class DatabaseManager {
                 String type = rs.getString("type");
 
                 ItemStack item = null;
-                if (action == Action.ITEM_ADD || action == Action.ITEM_REMOVE) {
+                if (rs.getObject("amount") != null) {
                     int nbt = rs.getInt("nbt");
                     String data = rs.getString("data");
                     DataComponentPatch patch = data == null ? DataComponentPatch.EMPTY : patches.computeIfAbsent(nbt, id -> parsePatch(data));
