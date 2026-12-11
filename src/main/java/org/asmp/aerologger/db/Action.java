@@ -13,6 +13,7 @@ public enum Action {
     SIGN_EDIT(5, "sign-edit"),
     ITEM_ADD(10, "item-add"),
     ITEM_REMOVE(11, "item-remove"),
+    ORDER(12, "order"),
     DROP(20, "drop"),
     PICKUP(21, "pickup"),
     CRAFT(22, "craft"),

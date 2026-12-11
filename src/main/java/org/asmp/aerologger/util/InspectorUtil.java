@@ -96,6 +96,12 @@ public class InspectorUtil {
             case SIGN_EDIT -> line("§d✎", actor, "§dedited sign §7(" + record.text() + ")");
             case ITEM_ADD -> containerLine("§a+", actor, "§aadded", "to", record, index);
             case ITEM_REMOVE -> containerLine("§c-", actor, "§cremoved", "from", record, index);
+            case ORDER -> {
+                MutableComponent line = itemLine("§6→", actor, "§6ordered", record, index);
+                // the address box can be left empty
+                if (!record.text().isEmpty()) line.append(" §7to ").append(Component.literal(record.text()).withStyle(ChatFormatting.WHITE));
+                yield line;
+            }
             case DROP -> itemLine("§c-", actor, "§cdropped", record, index);
             case PICKUP -> itemLine("§a+", actor, "§apicked up", record, index);
             case CRAFT -> itemLine("§e*", actor, "§ecrafted", record, index);
