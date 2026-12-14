@@ -66,11 +66,11 @@ public class InspectorUtil {
         for (int i = (currentPage - 1) * PAGE_SIZE; i < endIndex; i++) {
             LogRecord record = logs.get(i);
             String hoverTime = HOVER_FORMATTER.format(Instant.ofEpochMilli(record.time()));
-            MutableComponent time = Component.literal("§8[" + formatRelativeTime(now - record.time()) + " ago]")
+            MutableComponent time = Component.literal("§7[" + formatRelativeTime(now - record.time()) + " ago]")
                     .withStyle(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("§e" + hoverTime))));
 
             player.sendSystemMessage(Component.empty().append(time).append(" ").append(describe(record, i, player.server))
-                    .append(button(" §8[" + record.x() + ", " + record.y() + ", " + record.z() + "]", "§eClick to teleport", ClickEvent.Action.RUN_COMMAND, "/tp " + record.x() + " " + record.y() + " " + record.z())));
+                    .append(button(" §a[" + record.x() + ", " + record.y() + ", " + record.z() + "]", "§eClick to teleport", ClickEvent.Action.RUN_COMMAND, "/tp " + record.x() + " " + record.y() + " " + record.z())));
         }
 
         // Move paging below
@@ -90,7 +90,7 @@ public class InspectorUtil {
                     .append(blockName(record.type()).withStyle(ChatFormatting.GRAY));
             case INTERACT -> {
                 MutableComponent line = line("§e*", actor, "§einteracted with ").append(blockName(record.type()).withStyle(ChatFormatting.GRAY));
-                if (record.other() != null) line.append(" §8(Used ").append(itemName(record.other()).withStyle(ChatFormatting.DARK_GRAY)).append("§8)");
+                if (record.other() != null) line.append(" §7(Used ").append(itemName(record.other()).withStyle(ChatFormatting.WHITE)).append("§7)");
                 yield line;
             }
             case SIGN_EDIT -> line("§d✎", actor, "§dedited sign §7(" + record.text() + ")");
