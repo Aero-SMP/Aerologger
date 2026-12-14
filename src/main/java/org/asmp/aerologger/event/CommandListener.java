@@ -30,8 +30,8 @@ import java.util.regex.Pattern;
 
 public class CommandListener {
 
-    // a filter can be shortened to any start of its name, so u. is user. and t. or time. is timemin. like GriefLogger's time.
-    private static final List<String> FILTERS = List.of("user", "action", "radius", "include", "exclude", "timemin", "timemax");
+    // a filter can be shortened to any start of its name, so u. is user. and t. is timemax
+    private static final List<String> FILTERS = List.of("user", "action", "radius", "include", "exclude", "timemax", "timemin");
     // 30s 5m 2h 1d 1w 1mo 1yr, a plain number is seconds
     private static final Pattern TIME = Pattern.compile("(\\d+)(s|m|h|d|w|mo|yr)?");
 
@@ -182,7 +182,8 @@ public class CommandListener {
                             default -> 1_000L;
                         };
                         long at = now - Long.parseLong(time.group(1)) * unit;
-                        if (filter.equals("timemin")) since = at;
+                        // timemax.1h is the last hour, timemin.1h is everything older than that
+                        if (filter.equals("timemax")) since = at;
                         else until = at;
                     }
                 }

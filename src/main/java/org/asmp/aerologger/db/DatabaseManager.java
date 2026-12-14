@@ -413,7 +413,7 @@ public class DatabaseManager {
                     .map(lookup -> "(a.level = (SELECT id FROM levels WHERE name = ?) AND a.x = ? AND a.y = ? AND a.z = ?" + (lookup.itemsOnly() ? " AND a.action IN (" + Action.ITEM_ADD.code + ", " + Action.ITEM_REMOVE.code + "))" : ")"))
                     .collect(Collectors.joining(" OR "));
 
-            try (PreparedStatement pstmt = readConnection.prepareStatement(SELECT.formatted("") + where + " ORDER BY a.time DESC LIMIT 15")) {
+            try (PreparedStatement pstmt = readConnection.prepareStatement(SELECT.formatted("") + where + " ORDER BY a.time DESC")) {
                 int i = 1;
                 for (LookupPos lookup : positions) {
                     BlockPos pos = lookup.pos();
@@ -533,7 +533,7 @@ public class DatabaseManager {
                 }
                 if (parts.isEmpty()) return new Lookup(List.of(), List.of());
 
-                try (PreparedStatement stmt = readConnection.prepareStatement(String.join(" UNION ALL ", parts) + " ORDER BY 1 DESC LIMIT 200")) {
+                try (PreparedStatement stmt = readConnection.prepareStatement(String.join(" UNION ALL ", parts) + " ORDER BY 1 DESC LIMIT 1000")) {
                     for (int i = 0; i < args.size(); i++) {
                         stmt.setObject(i + 1, args.get(i));
                     }
