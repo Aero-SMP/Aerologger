@@ -15,6 +15,7 @@
     "create.StockOrderPacketMixin",
     "create.StockTickerBlockMixin",
     "create.StockTickerUseMixin",
+    "create.WrenchMenuMixin",
     "interaction.ArmorStandMixin",
     "interaction.BlockUseMixin",
     "interaction.BookInteractionMixin",
