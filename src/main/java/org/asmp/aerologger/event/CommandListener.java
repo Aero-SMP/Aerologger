@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
 public class CommandListener {
 
     // a filter can be shortened to any start of its name, so u. is user. and t. is timemax
-    private static final List<String> FILTERS = List.of("user", "action", "radius", "include", "exclude", "timemax", "timemin");
+    private static final List<String> FILTERS = List.of("user", "xuser", "action", "radius", "include", "exclude", "timemax", "timemin");
     // 30s 5m 2h 1d 1w 1mo 1yr, a plain number is seconds
     private static final Pattern TIME = Pattern.compile("(\\d+)(s|m|h|d|w|mo|yr)?");
 
@@ -48,7 +48,7 @@ public class CommandListener {
         String typed = token.substring(start).toLowerCase(Locale.ROOT);
 
         // every user in the database, read off the server thread and handed back to it to send
-        if ("user".equals(filter)) {
+        if ("user".equals(filter) || "xuser".equals(filter)) {
             return DatabaseManager.getUserNames(typed).thenApplyAsync(names -> {
                 for (String name : names) word.suggest(name);
                 return word.build();
@@ -137,6 +137,7 @@ public class CommandListener {
             ServerPlayer player = context.getSource().getPlayerOrException();
 
             List<String> users = new ArrayList<>();
+            List<String> xusers = new ArrayList<>();
             Integer radius = null;
             long since = 0;
             long until = 0;
@@ -156,6 +157,7 @@ public class CommandListener {
 
                 switch (filter) {
                     case "user" -> users.addAll(values);
+                    case "xuser" -> xusers.addAll(values);
                     case "include" -> includes.addAll(values);
                     case "exclude" -> excludes.addAll(values);
                     case "action" -> {
@@ -189,12 +191,14 @@ public class CommandListener {
                 }
             }
 
+            if (!users.isEmpty() && !xusers.isEmpty()) return fail(context, "user. and xuser. cannot be used in the same lookup");
+
             player.sendSystemMessage(Component.literal("§e[AeroLogger] Performing advanced lookup..."));
 
             DatabaseManager.advancedLookup(
                     player.level().dimension().location().toString(),
                     player.blockPosition(),
-                    users, radius, since, until, actions, includes, excludes
+                    users, xusers, radius, since, until, actions, includes, excludes
             ).thenAccept(lookup -> player.server.execute(() -> {
                 if (!lookup.unknown().isEmpty()) {
                     player.sendSystemMessage(Component.literal("§cNothing was ever logged for: " + String.join(", ", lookup.unknown())));

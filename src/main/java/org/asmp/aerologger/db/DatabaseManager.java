@@ -480,13 +480,14 @@ public class DatabaseManager {
     public record Lookup(List<LogRecord> rows, List<String> unknown) {}
 
     // since and until are epoch millis with 0 for no limit, radius 0 is the player's own block
-    public static CompletableFuture<Lookup> advancedLookup(String dimension, BlockPos pos, List<String> users, Integer radius, long since, long until, List<Action> actions, List<String> includes, List<String> excludes) {
+    public static CompletableFuture<Lookup> advancedLookup(String dimension, BlockPos pos, List<String> users, List<String> xusers, Integer radius, long since, long until, List<Action> actions, List<String> includes, List<String> excludes) {
         return CompletableFuture.supplyAsync(() -> {
             if (readConnection == null) return new Lookup(List.of(), List.of());
 
             try {
                 List<String> unknown = new ArrayList<>();
                 List<Integer> userIds = ids("users", "name COLLATE NOCASE", users, unknown);
+                List<Integer> xuserIds = ids("users", "name COLLATE NOCASE", xusers, unknown);
                 List<Integer> includeIds = ids("materials", "name", materialNames(includes), unknown);
                 List<Integer> excludeIds = ids("materials", "name", materialNames(excludes), unknown);
                 if (!unknown.isEmpty()) return new Lookup(List.of(), unknown);
@@ -533,6 +534,7 @@ public class DatabaseManager {
                             ));
                         }
                         in(sql, "a.user", userIds, args);
+                        in(sql, "a.user NOT", xuserIds, args);
                         in(sql, "a.action", codes, args);
                         if (table.hasType()) {
                             in(sql, "a.type", includeIds, args);
