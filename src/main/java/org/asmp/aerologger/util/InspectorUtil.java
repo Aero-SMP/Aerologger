@@ -120,13 +120,14 @@ public class InspectorUtil {
                 yield line("§6★", actor, "§6earned ").append(title.copy().withStyle(ChatFormatting.GRAY));
             }
             case CHAT -> Component.literal("§7> ").append(actor).append("§7: ").append(Component.literal(record.text()).withStyle(ChatFormatting.WHITE));
+            case COMMAND -> line("§7>", actor, "§7ran ").append(Component.literal("/" + record.text()).withStyle(ChatFormatting.WHITE));
             case KILL -> {
                 MutableComponent line = line("§c✝", actor, "§ckilled ").append(entityName(record.type()).withStyle(ChatFormatting.GRAY));
                 if (record.text() != null) line.append(" §7(" + record.text() + ")");
                 yield line;
             }
             // nothing logs these yet, they get their own wording together with their hook
-            case THROW, SHOOT, COMMAND -> line("§7?", actor, "§7" + record.action().id);
+            case THROW, SHOOT -> line("§7?", actor, "§7" + record.action().id);
         };
     }
 

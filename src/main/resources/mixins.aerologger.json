@@ -29,6 +29,7 @@
     "interaction.KillMixin",
     "interaction.LecternMenuMixin",
     "interaction.LecternMixin",
+    "interaction.PlayerCommandMixin",
     "interaction.PlayerDeathMixin",
     "interaction.SignTextMixin",
     "simulated.NameplateTextMixin"

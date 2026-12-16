@@ -45,6 +45,11 @@ public class PlayerEventListener {
         log(event.getPlayer(), Action.CHAT, null, event.getRawText());
     }
 
+    // reached through PlayerCommandMixin, the text comes without its slash
+    public static void logCommand(Player player, String command) {
+        log(player, Action.COMMAND, null, command);
+    }
+
     // kills reach this through KillMixin and PlayerDeathMixin
     // armor stands and item frames break without dying, so their mixins log through here too
     public static void logKill(Player player, Entity victim) {
