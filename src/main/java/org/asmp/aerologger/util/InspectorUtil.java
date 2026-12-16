@@ -180,7 +180,7 @@ public class InspectorUtil {
     private static MutableComponent createPlayerComponent(LogRecord record) {
         String playerName = record.name();
         if (record.uuid() == null) return actorName(playerName).withStyle(ChatFormatting.GRAY);
-        return button(playerName, "§eClick to message §b" + playerName, ClickEvent.Action.SUGGEST_COMMAND, "/tell " + playerName + " ").withStyle(ChatFormatting.AQUA);
+        return button(playerName, "§eClick to message §3" + playerName, ClickEvent.Action.SUGGEST_COMMAND, "/tell " + playerName + " ").withStyle(ChatFormatting.DARK_AQUA);
     }
 
     // names go out as translations, so each player sees the game's real name in their own language
