@@ -22,6 +22,7 @@ import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.DatabaseManager.LookupPos;
 import org.asmp.aerologger.db.LogRecord;
+import org.asmp.aerologger.util.InspectorCache.Result;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -33,7 +34,7 @@ public class InspectorUtil {
 
     private static final DateTimeFormatter HOVER_FORMATTER = DateTimeFormatter.ofPattern("EEE dd MMM yyyy HH:mm:ss.SSS z")
             .withZone(ZoneId.of("UTC"));
-    private static final int PAGE_SIZE = 10;
+    public static final int PAGE_SIZE = 10;
 
     public static void performInspection(ServerPlayer player, BlockPos pos, Level level) {
         String dimension = level.dimension().location().toString();
@@ -51,19 +52,23 @@ public class InspectorUtil {
                         player.sendSystemMessage(Component.literal("§7No logs recorded here."));
                         return;
                     }
-                    InspectorCache.setLogs(player.getUUID(), logs);
-                    displayLogPage(player, logs, 1);
+                    Result result = new Result(logs, 0);
+                    InspectorCache.setResult(player.getUUID(), result);
+                    displayLogPage(player, result, 1);
                 }));
     }
 
     // every caller has already told the player when nothing was found, so logs is never empty here
-    public static void displayLogPage(ServerPlayer player, List<LogRecord> logs, int page) {
-        int totalPages = (logs.size() + PAGE_SIZE - 1) / PAGE_SIZE;
-        int currentPage = Math.clamp(page, 1, totalPages);
+    public static void displayLogPage(ServerPlayer player, Result result, int page) {
+        List<LogRecord> logs = result.logs();
+        int firstPage = result.pagemin() + 1;
+        int totalPages = result.pagemin() + (logs.size() + PAGE_SIZE - 1) / PAGE_SIZE;
+        int currentPage = Math.clamp(page, firstPage, totalPages);
 
         long now = System.currentTimeMillis();
-        int endIndex = Math.min(currentPage * PAGE_SIZE, logs.size());
-        for (int i = (currentPage - 1) * PAGE_SIZE; i < endIndex; i++) {
+        int startIndex = (currentPage - firstPage) * PAGE_SIZE;
+        int endIndex = Math.min(startIndex + PAGE_SIZE, logs.size());
+        for (int i = startIndex; i < endIndex; i++) {
             LogRecord record = logs.get(i);
             String hoverTime = HOVER_FORMATTER.format(Instant.ofEpochMilli(record.time()));
             MutableComponent time = Component.literal("§7[" + formatRelativeTime(now - record.time()) + " ago]")
@@ -75,7 +80,7 @@ public class InspectorUtil {
 
         // Move paging below
         MutableComponent footer = Component.literal("§e--- History (Page " + currentPage + "/" + totalPages + ") ");
-        if (currentPage > 1) footer.append(button("§a[< Previous] ", "§ePrevious Page", ClickEvent.Action.RUN_COMMAND, "/al page " + (currentPage - 1)));
+        if (currentPage > firstPage) footer.append(button("§a[< Previous] ", "§ePrevious Page", ClickEvent.Action.RUN_COMMAND, "/al page " + (currentPage - 1)));
         if (currentPage < totalPages) footer.append(button("§a[Next >]", "§eNext Page", ClickEvent.Action.RUN_COMMAND, "/al page " + (currentPage + 1)));
         player.sendSystemMessage(footer.append("§e---"));
     }

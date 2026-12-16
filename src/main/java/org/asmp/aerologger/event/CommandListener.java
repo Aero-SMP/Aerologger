@@ -19,6 +19,7 @@ import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.asmp.aerologger.util.InspectorCache;
+import org.asmp.aerologger.util.InspectorCache.Result;
 import org.asmp.aerologger.util.InspectorUtil;
 
 import java.util.ArrayList;
@@ -31,7 +32,7 @@ import java.util.regex.Pattern;
 public class CommandListener {
 
     // a filter can be shortened to any start of its name, so u. is user. and t. is timemax
-    private static final List<String> FILTERS = List.of("user", "xuser", "action", "radius", "include", "exclude", "timemax", "timemin");
+    private static final List<String> FILTERS = List.of("user", "xuser", "action", "radius", "include", "exclude", "timemax", "timemin", "pagemin");
     // 30s 5m 2h 1d 1w 1mo 1yr, a plain number is seconds
     private static final Pattern TIME = Pattern.compile("(\\d+)(s|m|h|d|w|mo|yr)?");
 
@@ -121,13 +122,13 @@ public class CommandListener {
             ServerPlayer player = context.getSource().getPlayerOrException();
             int page = IntegerArgumentType.getInteger(context, "number");
 
-            List<LogRecord> cachedLogs = InspectorCache.getLogs(player.getUUID());
-            if (cachedLogs == null || cachedLogs.isEmpty()) {
+            Result cached = InspectorCache.getResult(player.getUUID());
+            if (cached == null) {
                 player.sendSystemMessage(Component.literal("§cNo inspection history found. Inspect a block first."));
                 return 0;
             }
 
-            InspectorUtil.displayLogPage(player, cachedLogs, page);
+            InspectorUtil.displayLogPage(player, cached, page);
         } catch (Exception ignored) {}
         return 1;
     }
@@ -141,6 +142,7 @@ public class CommandListener {
             Integer radius = null;
             long since = 0;
             long until = 0;
+            int pagemin = 0;
             List<Action> actions = new ArrayList<>();
             List<String> includes = new ArrayList<>();
             List<String> excludes = new ArrayList<>();
@@ -167,9 +169,11 @@ public class CommandListener {
                             actions.add(action);
                         }
                     }
-                    case "radius" -> {
+                    case "radius", "pagemin" -> {
                         if (!value.matches("\\d+")) return fail(context, "Unknown filter: " + arg);
-                        radius = Integer.parseInt(value);
+                        // pagemin.100 starts where page 100 of the same lookup ended
+                        if (filter.equals("pagemin")) pagemin = Integer.parseInt(value);
+                        else radius = Integer.parseInt(value);
                     }
                     case "timemin", "timemax" -> {
                         Matcher time = TIME.matcher(value);
@@ -195,10 +199,11 @@ public class CommandListener {
 
             player.sendSystemMessage(Component.literal("§e[AeroLogger] Performing advanced lookup..."));
 
+            int skippedPages = pagemin;
             DatabaseManager.advancedLookup(
                     player.level().dimension().location().toString(),
                     player.blockPosition(),
-                    users, xusers, radius, since, until, actions, includes, excludes
+                    users, xusers, radius, since, until, actions, includes, excludes, (long) pagemin * InspectorUtil.PAGE_SIZE
             ).thenAccept(lookup -> player.server.execute(() -> {
                 if (!lookup.unknown().isEmpty()) {
                     player.sendSystemMessage(Component.literal("§cNothing was ever logged for: " + String.join(", ", lookup.unknown())));
@@ -206,12 +211,13 @@ public class CommandListener {
                 }
                 List<LogRecord> logs = lookup.rows();
                 if (logs.isEmpty()) {
-                    player.sendSystemMessage(Component.literal("§cNo results found matching those filters."));
+                    player.sendSystemMessage(Component.literal(skippedPages > 0 ? "§cNo results past page " + skippedPages + "." : "§cNo results found matching those filters."));
                     return;
                 }
                 player.sendSystemMessage(Component.literal("§aFound " + logs.size() + " results."));
-                InspectorCache.setLogs(player.getUUID(), logs);
-                InspectorUtil.displayLogPage(player, logs, 1);
+                Result result = new Result(logs, skippedPages);
+                InspectorCache.setResult(player.getUUID(), result);
+                InspectorUtil.displayLogPage(player, result, skippedPages + 1);
             }));
 
         } catch (Exception e) {

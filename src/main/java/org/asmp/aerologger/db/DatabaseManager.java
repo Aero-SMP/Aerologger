@@ -479,8 +479,8 @@ public class DatabaseManager {
     // the rows found, or the typed users, blocks and items nothing was ever logged under, which stop the lookup
     public record Lookup(List<LogRecord> rows, List<String> unknown) {}
 
-    // since and until are epoch millis with 0 for no limit, radius 0 is the player's own block
-    public static CompletableFuture<Lookup> advancedLookup(String dimension, BlockPos pos, List<String> users, List<String> xusers, Integer radius, long since, long until, List<Action> actions, List<String> includes, List<String> excludes) {
+    // since and until are epoch millis with 0 for no limit, radius 0 is the player's own block, skip leaves out the newest rows
+    public static CompletableFuture<Lookup> advancedLookup(String dimension, BlockPos pos, List<String> users, List<String> xusers, Integer radius, long since, long until, List<Action> actions, List<String> includes, List<String> excludes, long skip) {
         return CompletableFuture.supplyAsync(() -> {
             if (readConnection == null) return new Lookup(List.of(), List.of());
 
@@ -549,7 +549,8 @@ public class DatabaseManager {
                 }
                 if (parts.isEmpty()) return new Lookup(List.of(), List.of());
 
-                try (PreparedStatement stmt = readConnection.prepareStatement(String.join(" UNION ALL ", parts) + " ORDER BY 1 DESC LIMIT 1000")) {
+                try (PreparedStatement stmt = readConnection.prepareStatement(String.join(" UNION ALL ", parts) + " ORDER BY 1 DESC LIMIT 1000 OFFSET ?")) {
+                    args.add(skip);
                     for (int i = 0; i < args.size(); i++) {
                         stmt.setObject(i + 1, args.get(i));
                     }

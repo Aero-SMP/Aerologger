@@ -10,7 +10,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class InspectorCache {
     private static final Set<UUID> inspectingPlayers = ConcurrentHashMap.newKeySet();
-    private static final Map<UUID, List<LogRecord>> inspectionLogs = new ConcurrentHashMap<>();
+    private static final Map<UUID, Result> inspectionLogs = new ConcurrentHashMap<>();
+
+    // pagemin is how many pages the lookup skipped, 0 when it started at the newest row
+    public record Result(List<LogRecord> logs, int pagemin) {}
 
     public static boolean toggle(UUID uuid) {
         if (inspectingPlayers.contains(uuid)) {
@@ -27,19 +30,19 @@ public class InspectorCache {
         return inspectingPlayers.contains(uuid);
     }
 
-    public static void setLogs(UUID uuid, List<LogRecord> logs) {
-        inspectionLogs.put(uuid, logs);
+    public static void setResult(UUID uuid, Result result) {
+        inspectionLogs.put(uuid, result);
     }
 
     public static LogRecord getLog(UUID uuid, int index) {
-        List<LogRecord> logs = inspectionLogs.get(uuid);
-        if (logs != null && index >= 0 && index < logs.size()) {
-            return logs.get(index);
+        Result result = inspectionLogs.get(uuid);
+        if (result != null && index >= 0 && index < result.logs().size()) {
+            return result.logs().get(index);
         }
         return null;
     }
 
-    public static List<LogRecord> getLogs(UUID uuid) {
+    public static Result getResult(UUID uuid) {
         return inspectionLogs.get(uuid);
     }
 }
