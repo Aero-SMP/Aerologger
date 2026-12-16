@@ -69,6 +69,7 @@ public class DatabaseManager {
             CREATE INDEX actions_pos ON actions(level, x, y, z, time);
             CREATE INDEX actions_user ON actions(user, time);
             CREATE INDEX actions_time ON actions(level, time);
+            CREATE INDEX actions_action ON actions(level, action, time, x, y, z);
             CREATE TABLE messages (
                 time INTEGER NOT NULL,
                 user INTEGER NOT NULL,
@@ -348,11 +349,14 @@ public class DatabaseManager {
             JOIN users u ON u.id = a.user
             WHERE\s""";
 
-    // what a lookup reads for an action, the index a user. lookup needs there, and whether its rows have a block or item
-    private record Table(String select, String userIndex, boolean hasType) {}
-    private static final Table ACTIONS = new Table(SELECT, "actions_user", true);
-    private static final Table PLAYER_EVENTS = new Table(PLAYER_EVENT_SELECT, "player_events_user", true);
-    private static final Table MESSAGES = new Table(MESSAGE_SELECT, "messages_user", false);
+    // what a lookup reads for an action, the table name its indexes start with, and whether its rows have a block or item
+    private record Table(String select, String name, boolean hasType) {}
+    private static final Table ACTIONS = new Table(SELECT, "actions", true);
+    private static final Table PLAYER_EVENTS = new Table(PLAYER_EVENT_SELECT, "player_events", true);
+    private static final Table MESSAGES = new Table(MESSAGE_SELECT, "messages", false);
+
+    // a wider area at a busy spawn holds so many rows that walking back in time finds 1000 of them sooner
+    private static final int SMALL_RADIUS = 25;
 
     // item rows get their stack rebuilt here, off the server thread, parsing each distinct nbt row once
     // a row with an action code this build doesn't know (written by a newer build or an import) throws, and the lookups catch it
@@ -499,37 +503,45 @@ public class DatabaseManager {
                     // chat has no block or item, so an include never matches it and an exclude never removes it
                     if (!table.hasType() && !includeIds.isEmpty()) continue;
 
-                    // without the index hint SQLite walks the level's rows by time and filters the user out of them, a full scan for a rare player
-                    StringBuilder sql = new StringBuilder(table.select().formatted(userIds.isEmpty() ? "" : " INDEXED BY " + table.userIndex()));
-                    sql.append("a.level = (SELECT id FROM levels WHERE name = ?)");
-                    args.add(dimension);
-                    if (since > 0) {
-                        sql.append(" AND a.time >= ?");
-                        args.add(since);
-                    }
-                    if (until > 0) {
-                        sql.append(" AND a.time <= ?");
-                        args.add(until);
-                    }
-                    if (radius != null) {
-                        sql.append(" AND a.x >= ? AND a.x <= ? AND a.y >= ? AND a.y <= ? AND a.z >= ? AND a.z <= ?");
-                        args.addAll(List.of(
-                                pos.getX() - radius, pos.getX() + radius,
-                                pos.getY() - radius, pos.getY() + radius,
-                                pos.getZ() - radius, pos.getZ() + radius
-                        ));
-                    }
-                    in(sql, "a.user", userIds, args);
-                    in(sql, "a.action", entry.getValue(), args);
-                    if (table.hasType()) {
-                        in(sql, "a.type", includeIds, args);
-                        if (!excludeIds.isEmpty()) {
-                            // join and leave rows have no type and stay in the results
-                            sql.append(" AND (a.type IS NULL OR a.type NOT IN (").append(placeholders(excludeIds.size())).append("))");
-                            args.addAll(excludeIds);
+                    // Hierarchical ordering of which index to lookup
+                    boolean byPos = table == ACTIONS && radius != null && radius <= SMALL_RADIUS;
+                    boolean byAction = table == ACTIONS && userIds.isEmpty() && !byPos && !actions.isEmpty();
+                    String index = !userIds.isEmpty() ? "_user" : byPos ? "_pos" : byAction ? "_action" : "_time";
+
+                    // a part per action goes straight to the rows of each one, a repeated action would show its rows twice
+                    List<List<Integer>> split = byAction ? entry.getValue().stream().distinct().map(List::of).toList() : List.of(entry.getValue());
+                    for (List<Integer> codes : split) {
+                        StringBuilder sql = new StringBuilder(table.select().formatted(" INDEXED BY " + table.name() + index));
+                        sql.append("a.level = (SELECT id FROM levels WHERE name = ?)");
+                        args.add(dimension);
+                        if (since > 0) {
+                            sql.append(" AND a.time >= ?");
+                            args.add(since);
                         }
+                        if (until > 0) {
+                            sql.append(" AND a.time <= ?");
+                            args.add(until);
+                        }
+                        if (radius != null) {
+                            sql.append(" AND a.x >= ? AND a.x <= ? AND a.y >= ? AND a.y <= ? AND a.z >= ? AND a.z <= ?");
+                            args.addAll(List.of(
+                                    pos.getX() - radius, pos.getX() + radius,
+                                    pos.getY() - radius, pos.getY() + radius,
+                                    pos.getZ() - radius, pos.getZ() + radius
+                            ));
+                        }
+                        in(sql, "a.user", userIds, args);
+                        in(sql, "a.action", codes, args);
+                        if (table.hasType()) {
+                            in(sql, "a.type", includeIds, args);
+                            if (!excludeIds.isEmpty()) {
+                                // join and leave rows have no type and stay in the results
+                                sql.append(" AND (a.type IS NULL OR a.type NOT IN (").append(placeholders(excludeIds.size())).append("))");
+                                args.addAll(excludeIds);
+                            }
+                        }
+                        parts.add(sql.toString());
                     }
-                    parts.add(sql.toString());
                 }
                 if (parts.isEmpty()) return new Lookup(List.of(), List.of());
 
