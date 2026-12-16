@@ -26,6 +26,8 @@ public class StockOrder {
     }
 
     public static void log(Player player, BlockEntity ticker, Object order, String address) {
+        if (player.isFakePlayer()) return;
+
         long time = System.currentTimeMillis();
         BlockPos pos = ticker.getBlockPos();
         String tickerId = BuiltInRegistries.BLOCK.getKey(ticker.getBlockState().getBlock()).toString();

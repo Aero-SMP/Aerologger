@@ -27,7 +27,7 @@ public abstract class NameplateTextMixin {
     // closing the edit screen without typing sends the old name back, that keeps the name and is skipped
     @Inject(method = "setName", at = @At("HEAD"))
     private void aerologger$onNameplateEdit(String name, boolean updateNameplates, Player player, CallbackInfo ci) {
-        if (player == null) return;
+        if (player == null || player.isFakePlayer()) return;
         if (getName().equals(name)) return;
 
         BlockEntity nameplate = (BlockEntity) (Object) this;

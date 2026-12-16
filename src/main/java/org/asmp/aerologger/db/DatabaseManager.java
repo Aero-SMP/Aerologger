@@ -183,6 +183,8 @@ public class DatabaseManager {
 
     // writer thread encodes the item's components later, so pass a copy (stack.copy()) nothing else touches
     public static void queueItemLog(Player player, BlockPos pos, String holderId, ItemStack copy, Action action, long time) {
+        if (player.isFakePlayer()) return;
+
         queueLog(new LogRecord(
                 time,
                 player.getUUID(),

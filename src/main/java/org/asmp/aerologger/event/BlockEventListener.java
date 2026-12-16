@@ -45,7 +45,7 @@ public class BlockEventListener {
 
     @SubscribeEvent
     public void onEntityPlace(BlockEvent.EntityPlaceEvent event) {
-        if (!(event.getEntity() instanceof Player player)) return;
+        if (!(event.getEntity() instanceof Player player) || player.isFakePlayer()) return;
 
         Level level = (Level) event.getLevel();
         BlockPos pos = event.getPos();

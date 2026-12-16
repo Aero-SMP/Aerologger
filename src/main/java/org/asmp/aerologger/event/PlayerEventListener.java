@@ -53,6 +53,8 @@ public class PlayerEventListener {
     // kills reach this through KillMixin and PlayerDeathMixin
     // armor stands and item frames break without dying, so their mixins log through here too
     public static void logKill(Player player, Entity victim) {
+        if (player.isFakePlayer()) return;
+
         BlockPos pos = victim.blockPosition();
         DatabaseManager.queueLog(new LogRecord(
                 System.currentTimeMillis(),

@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * A player or deployer killing a mob, other deaths never reach this
+ * A player killing a mob, other deaths never reach this
  */
 @Mixin(Player.class)
 public abstract class KillMixin {

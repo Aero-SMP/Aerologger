@@ -33,6 +33,8 @@ public abstract class CreateTakeMixin {
     // what it already pulled from the player's inventory, that refund gets logged as taken off the belt
     @WrapMethod(method = "useItemOn")
     private ItemInteractionResult aerologger$onUse(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult, Operation<ItemInteractionResult> original) {
+        if (player.isFakePlayer()) return original.call(stack, state, level, pos, player, hand, hitResult);
+
         ItemStack held = stack.copy();
         BlockTake.start(player, pos, state.getBlock());
         // a click that throws must not leave the take open, or items later handed back to the player would be logged as taken off this block

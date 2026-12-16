@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * A player killed by a player or deployer, a dying player never tells its killer like a mob does
+ * A player killed by a player, a dying player never tells its killer like a mob does
  */
 @Mixin(ServerPlayer.class)
 public abstract class PlayerDeathMixin {

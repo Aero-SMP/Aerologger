@@ -85,7 +85,7 @@ public abstract class FluidInteractionMixin {
 
     @Unique
     private static void aerologger$log(Player player, Action action, BlockPos pos, BlockState state) {
-        if (!(player instanceof ServerPlayer serverPlayer)) return;
+        if (!(player instanceof ServerPlayer serverPlayer) || serverPlayer.isFakePlayer()) return;
 
         DatabaseManager.queueLog(new LogRecord(
                 System.currentTimeMillis(),
