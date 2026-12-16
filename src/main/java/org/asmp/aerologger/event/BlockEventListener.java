@@ -24,7 +24,7 @@ public class BlockEventListener {
         if (event.getLevel().isClientSide() || event.getHand() != InteractionHand.MAIN_HAND) return;
 
         Player player = event.getEntity();
-        if (InspectorCache.isInspecting(player.getUUID())) {
+        if (InspectorCache.isInspecting(player.getUUID()) && !player.isFakePlayer()) {
             event.setCanceled(true);
             // temporary fix for dumbass clients sending two packets in survival for clicking block
             if (event.getAction() == PlayerInteractEvent.LeftClickBlock.Action.START) InspectorUtil.performInspection((ServerPlayer) player, event.getPos(), event.getLevel());
@@ -36,7 +36,7 @@ public class BlockEventListener {
         if (event.getLevel().isClientSide() || event.getHand() != InteractionHand.MAIN_HAND) return;
 
         Player player = event.getEntity();
-        if (InspectorCache.isInspecting(player.getUUID())) {
+        if (InspectorCache.isInspecting(player.getUUID()) && !player.isFakePlayer()) {
             event.setCanceled(true);
             BlockPos targetPos = event.getFace() != null ? event.getPos().relative(event.getFace()) : event.getPos();
             InspectorUtil.performInspection((ServerPlayer) player, targetPos, event.getLevel());
