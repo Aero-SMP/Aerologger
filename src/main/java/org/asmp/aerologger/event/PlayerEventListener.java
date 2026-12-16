@@ -21,6 +21,7 @@ import org.asmp.aerologger.db.Action;
 import org.asmp.aerologger.db.DatabaseManager;
 import org.asmp.aerologger.db.LogRecord;
 import org.asmp.aerologger.util.CraftBatch;
+import org.asmp.aerologger.util.InspectorCache;
 
 public class PlayerEventListener {
 
@@ -32,6 +33,7 @@ public class PlayerEventListener {
     @SubscribeEvent
     public void onPlayerLeave(PlayerEvent.PlayerLoggedOutEvent event) {
         log(event.getEntity(), Action.PLAYER_LEAVE, null, null);
+        InspectorCache.clear(event.getEntity().getUUID());
     }
 
     @SubscribeEvent

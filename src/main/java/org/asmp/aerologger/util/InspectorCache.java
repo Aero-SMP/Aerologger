@@ -26,6 +26,11 @@ public class InspectorCache {
         }
     }
 
+    public static void clear(UUID uuid) {
+        inspectingPlayers.remove(uuid);
+        inspectionLogs.remove(uuid);
+    }
+
     public static boolean isInspecting(UUID uuid) {
         return inspectingPlayers.contains(uuid);
     }
