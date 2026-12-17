@@ -33,7 +33,8 @@ import java.util.stream.Collectors;
 
 public class DatabaseManager {
     private static Connection writeConnection;
-    private static Connection readConnection;
+    // every lookup opens its own connection, so nobody waits for someone else's slow lookup
+    private static String url;
 
     private static final BlockingQueue<LogRecord> logQueue = new LinkedBlockingQueue<>();
     private static final ExecutorService writeExecutor = Executors.newSingleThreadExecutor();
@@ -136,10 +137,9 @@ public class DatabaseManager {
             Driver driver = (Driver) driverClass.getDeclaredConstructor().newInstance();
             DriverManager.registerDriver(new DriverShim(driver));
 
-            String url = "jdbc:sqlite:" + dbFile.getAbsolutePath();
+            url = "jdbc:sqlite:" + dbFile.getAbsolutePath();
 
             writeConnection = DriverManager.getConnection(url);
-            readConnection = DriverManager.getConnection(url);
             ops = registries.createSerializationContext(NbtOps.INSTANCE);
 
             try (Statement stmt = writeConnection.createStatement()) {
@@ -412,14 +412,13 @@ public class DatabaseManager {
 
     public static CompletableFuture<List<LogRecord>> getLogsAt(String dimension, List<LookupPos> positions) {
         return CompletableFuture.supplyAsync(() -> {
-            if (readConnection == null) return List.of();
-
             // level inside each term so every term is a full actions_pos lookup (MULTI-INDEX OR)
             String where = positions.stream()
                     .map(lookup -> "(a.level = (SELECT id FROM levels WHERE name = ?) AND a.x = ? AND a.y = ? AND a.z = ?" + (lookup.itemsOnly() ? " AND a.action IN (" + Action.ITEM_ADD.code + ", " + Action.ITEM_REMOVE.code + "))" : ")"))
                     .collect(Collectors.joining(" OR "));
 
-            try (PreparedStatement pstmt = readConnection.prepareStatement(SELECT.formatted("") + where + " ORDER BY a.time DESC")) {
+            try (Connection connection = DriverManager.getConnection(url);
+                 PreparedStatement pstmt = connection.prepareStatement(SELECT.formatted("") + where + " ORDER BY a.time DESC")) {
                 int i = 1;
                 for (LookupPos lookup : positions) {
                     BlockPos pos = lookup.pos();
@@ -440,10 +439,10 @@ public class DatabaseManager {
     public static CompletableFuture<List<String>> getUserNames(String typed) {
         return CompletableFuture.supplyAsync(() -> {
             List<String> names = new ArrayList<>();
-            if (readConnection == null) return names;
             String lower = typed.toLowerCase();
 
-            try (PreparedStatement stmt = readConnection.prepareStatement("SELECT DISTINCT name FROM users");
+            try (Connection connection = DriverManager.getConnection(url);
+                 PreparedStatement stmt = connection.prepareStatement("SELECT DISTINCT name FROM users");
                  ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     String name = rs.getString(1);
@@ -470,7 +469,6 @@ public class DatabaseManager {
         }
         try {
             if (writeConnection != null) writeConnection.close();
-            if (readConnection != null) readConnection.close();
         } catch (SQLException e) {
             DebugLogger.log("Failed to close database:", e);
         }
@@ -482,14 +480,12 @@ public class DatabaseManager {
     // since and until are epoch millis with 0 for no limit, radius 0 is the player's own block, skip leaves out the newest rows
     public static CompletableFuture<Lookup> advancedLookup(String dimension, BlockPos pos, List<String> users, List<String> xusers, Integer radius, long since, long until, List<Action> actions, List<String> includes, List<String> excludes, long skip) {
         return CompletableFuture.supplyAsync(() -> {
-            if (readConnection == null) return new Lookup(List.of(), List.of());
-
-            try {
+            try (Connection connection = DriverManager.getConnection(url)) {
                 List<String> unknown = new ArrayList<>();
-                List<Integer> userIds = ids("users", "name COLLATE NOCASE", users, unknown);
-                List<Integer> xuserIds = ids("users", "name COLLATE NOCASE", xusers, unknown);
-                List<Integer> includeIds = ids("materials", "name", materialNames(includes), unknown);
-                List<Integer> excludeIds = ids("materials", "name", materialNames(excludes), unknown);
+                List<Integer> userIds = ids(connection, "users", "name COLLATE NOCASE", users, unknown);
+                List<Integer> xuserIds = ids(connection, "users", "name COLLATE NOCASE", xusers, unknown);
+                List<Integer> includeIds = ids(connection, "materials", "name", materialNames(includes), unknown);
+                List<Integer> excludeIds = ids(connection, "materials", "name", materialNames(excludes), unknown);
                 if (!unknown.isEmpty()) return new Lookup(List.of(), unknown);
 
                 // joins, leaves, advancements and chat are only searched when asked for with action.
@@ -549,7 +545,7 @@ public class DatabaseManager {
                 }
                 if (parts.isEmpty()) return new Lookup(List.of(), List.of());
 
-                try (PreparedStatement stmt = readConnection.prepareStatement(String.join(" UNION ALL ", parts) + " ORDER BY 1 DESC LIMIT 1000 OFFSET ?")) {
+                try (PreparedStatement stmt = connection.prepareStatement(String.join(" UNION ALL ", parts) + " ORDER BY 1 DESC LIMIT 1000 OFFSET ?")) {
                     args.add(skip);
                     for (int i = 0; i < args.size(); i++) {
                         stmt.setObject(i + 1, args.get(i));
@@ -564,12 +560,12 @@ public class DatabaseManager {
     }
 
     // ids of the typed names, a name that matches nothing goes to unknown
-    private static List<Integer> ids(String table, String column, List<String> names, List<String> unknown) throws SQLException {
+    private static List<Integer> ids(Connection connection, String table, String column, List<String> names, List<String> unknown) throws SQLException {
         List<Integer> ids = new ArrayList<>();
         if (names.isEmpty()) return ids;
 
         Set<String> found = new HashSet<>();
-        try (PreparedStatement stmt = readConnection.prepareStatement("SELECT id, name FROM " + table + " WHERE " + column + " IN (" + placeholders(names.size()) + ")")) {
+        try (PreparedStatement stmt = connection.prepareStatement("SELECT id, name FROM " + table + " WHERE " + column + " IN (" + placeholders(names.size()) + ")")) {
             for (int i = 0; i < names.size(); i++) {
                 stmt.setString(i + 1, names.get(i));
             }
