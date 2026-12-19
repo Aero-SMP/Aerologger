@@ -6,6 +6,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -73,6 +74,25 @@ public class BlockEventListener {
                 enderman.level().dimension().location().toString(),
                 pos.getX(), pos.getY(), pos.getZ(),
                 action,
+                BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
+                null,
+                null,
+                null
+        ));
+    }
+
+    // wrenching create block 
+    public static void logWrenchBreak(UseOnContext context, BlockState state) {
+        Player player = context.getPlayer();
+        BlockPos pos = context.getClickedPos();
+
+        DatabaseManager.queueLog(new LogRecord(
+                System.currentTimeMillis(),
+                player.getUUID(),
+                player.getGameProfile().getName(),
+                player.level().dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                Action.BREAK,
                 BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
                 null,
                 null,
