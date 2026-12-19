@@ -18,6 +18,7 @@
     "create.WrenchBreakMixin",
     "create.WrenchMenuMixin",
     "create.WrenchPickupMixin",
+    "exposure.PhotographFrameMixin",
     "interaction.ArmorStandMixin",
     "interaction.BlockUseMixin",
     "interaction.BookInteractionMixin",
