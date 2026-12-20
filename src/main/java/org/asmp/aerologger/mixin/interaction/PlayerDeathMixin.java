@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * A player killed by a player, a dying player never tells its killer like a mob does
+ * A player dying, also writes the kill when a player did it since a dying player never tells its killer like a mob does
  */
 @Mixin(ServerPlayer.class)
 public abstract class PlayerDeathMixin {
@@ -21,6 +21,7 @@ public abstract class PlayerDeathMixin {
         // true when another mod cancelled the death
         if (original.call(victim, cause)) return true;
         if (cause.getEntity() instanceof Player killer) PlayerEventListener.logKill(killer, victim);
+        PlayerEventListener.logDeath((Player) victim, cause);
         return false;
     }
 }

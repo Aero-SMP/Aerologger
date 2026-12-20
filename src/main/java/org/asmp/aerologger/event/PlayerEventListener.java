@@ -2,6 +2,7 @@ package org.asmp.aerologger.event;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -70,6 +71,13 @@ public class PlayerEventListener {
                 null,
                 victim.hasCustomName() || victim instanceof Player ? victim.getName().getString() : null
         ));
+    }
+
+    // what did the player die to
+    public static void logDeath(Player player, DamageSource cause) {
+        Entity killer = cause.getEntity();
+        String type = killer == null ? cause.typeHolder().getRegisteredName() : BuiltInRegistries.ENTITY_TYPE.getKey(killer.getType()).toString();
+        log(player, Action.DEATH, type, player.getCombatTracker().getDeathMessage().getString());
     }
 
     // runs after other mods had the chance to cancel the drop

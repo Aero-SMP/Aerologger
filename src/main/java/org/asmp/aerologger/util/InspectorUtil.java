@@ -132,6 +132,7 @@ public class InspectorUtil {
                 yield line;
             }
             case EXPLODE -> line("§c✹", actor, "§cexploded");
+            case DEATH -> line("§c✝", actor, "§cdied §7(" + record.text() + ")");
             case THROW, SHOOT -> line("§7?", actor, "§7" + record.action().id);
         };
     }
