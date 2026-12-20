@@ -167,10 +167,10 @@ public class InspectorUtil {
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/al get " + index)));
     }
 
-    private static MutableComponent button(String text, String hover, ClickEvent.Action action, String command) {
+    private static MutableComponent button(String text, String hover, ClickEvent.Action action, String value) {
         return Component.literal(text).withStyle(style -> style
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hover)))
-                .withClickEvent(new ClickEvent(action, command)));
+                .withClickEvent(new ClickEvent(action, value)));
     }
 
     // item rows give the logged stack, capped to one full stack, block rows the block's item (Stone when it has none)
@@ -185,7 +185,7 @@ public class InspectorUtil {
     private static MutableComponent createPlayerComponent(LogRecord record) {
         String playerName = record.name();
         if (record.uuid() == null) return actorName(playerName).withStyle(ChatFormatting.GRAY);
-        return button(playerName, "§eClick to message §3" + playerName, ClickEvent.Action.SUGGEST_COMMAND, "/tell " + playerName + " ").withStyle(ChatFormatting.DARK_AQUA);
+        return button(playerName, "§eClick to copy §3" + playerName, ClickEvent.Action.COPY_TO_CLIPBOARD, playerName).withStyle(ChatFormatting.DARK_AQUA);
     }
 
     // names go out as translations, so each player sees the game's real name in their own language
