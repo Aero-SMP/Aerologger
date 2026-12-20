@@ -23,6 +23,7 @@ public enum Action {
     BOOK_EDIT(26, "book-edit"),
     BOOK_SIGN(27, "book-sign"),
     KILL(30, "kill"),
+    EXPLODE(31, "explode"),
     PLAYER_JOIN(40, "player-join"),
     PLAYER_LEAVE(41, "player-leave"),
     ADVANCEMENT(42, "advancement"),

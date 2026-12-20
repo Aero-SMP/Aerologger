@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.UseOnContext;
@@ -94,6 +95,23 @@ public class BlockEventListener {
                 pos.getX(), pos.getY(), pos.getZ(),
                 Action.BREAK,
                 BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(),
+                null,
+                null,
+                null
+        ));
+    }
+
+    // logged under the id of what blew up
+    public static void logExplosion(Entity entity) {
+        BlockPos pos = entity.blockPosition();
+        DatabaseManager.queueLog(new LogRecord(
+                System.currentTimeMillis(),
+                null,
+                BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(),
+                entity.level().dimension().location().toString(),
+                pos.getX(), pos.getY(), pos.getZ(),
+                Action.EXPLODE,
+                null,
                 null,
                 null,
                 null

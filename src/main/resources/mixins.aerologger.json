@@ -23,6 +23,7 @@
     "interaction.BlockUseMixin",
     "interaction.BookInteractionMixin",
     "interaction.ChiseledBookshelfMixin",
+    "interaction.CreeperExplodeMixin",
     "interaction.EndermanPlaceMixin",
     "interaction.EndermanTakeMixin",
     "interaction.FluidInteractionMixin",
@@ -35,6 +36,7 @@
     "interaction.PlayerCommandMixin",
     "interaction.PlayerDeathMixin",
     "interaction.SignTextMixin",
+    "interaction.TntExplodeMixin",
     "simulated.NameplateTextMixin"
   ],
   "injectors": {

@@ -131,7 +131,7 @@ public class InspectorUtil {
                 if (record.text() != null) line.append(" §7(" + record.text() + ")");
                 yield line;
             }
-            // nothing logs these yet, they get their own wording together with their hook
+            case EXPLODE -> line("§c✹", actor, "§cexploded");
             case THROW, SHOOT -> line("§7?", actor, "§7" + record.action().id);
         };
     }
