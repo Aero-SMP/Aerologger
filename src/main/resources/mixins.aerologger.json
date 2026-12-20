@@ -9,6 +9,8 @@
     "container.ContainerMoveMixin",
     "create.BigItemStackMixin",
     "create.BlueprintCraftMixin",
+    "create.CopycatWrenchMixin",
+    "create.CreateCopycatWrenchMixin",
     "create.CreateHolderMixin",
     "create.CreateTakeMixin",
     "create.StockOrderItemsMixin",

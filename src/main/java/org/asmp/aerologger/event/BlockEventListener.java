@@ -7,6 +7,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -99,6 +100,14 @@ public class BlockEventListener {
                 null,
                 null
         ));
+    }
+
+    public static void logCopycatTake(UseOnContext context, ItemStack material) {
+        if (material.isEmpty()) return;
+
+        BlockPos pos = context.getClickedPos();
+        String copycat = BuiltInRegistries.BLOCK.getKey(context.getLevel().getBlockState(pos).getBlock()).toString();
+        DatabaseManager.queueItemLog(context.getPlayer(), pos, copycat, material.copy(), Action.ITEM_REMOVE, System.currentTimeMillis());
     }
 
     // logged under the id of what blew up
