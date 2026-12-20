@@ -127,12 +127,12 @@ public class InspectorUtil {
             case CHAT -> Component.literal("§7> ").append(actor).append("§7: ").append(Component.literal(record.text()).withStyle(ChatFormatting.WHITE));
             case COMMAND -> line("§7>", actor, "§7ran ").append(Component.literal("/" + record.text()).withStyle(ChatFormatting.WHITE));
             case KILL -> {
-                MutableComponent line = line("§c✝", actor, "§ckilled ").append(entityName(record.type()).withStyle(ChatFormatting.GRAY));
+                MutableComponent line = line("§c✖", actor, "§ckilled ").append(entityName(record.type()).withStyle(ChatFormatting.GRAY));
                 if (record.text() != null) line.append(" §7(" + record.text() + ")");
                 yield line;
             }
             case EXPLODE -> line("§c✹", actor, "§cexploded");
-            case DEATH -> line("§c✝", actor, "§cdied §7(" + record.text() + ")");
+            case DEATH -> line("§c✖", actor, "§cdied §7(" + record.text() + ")");
             case THROW, SHOOT -> line("§7?", actor, "§7" + record.action().id);
         };
     }
