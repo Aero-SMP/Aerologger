@@ -11,6 +11,7 @@ public enum Action {
     UNWATERLOG(3, "unwaterlog"),
     INTERACT(4, "interact"),
     SIGN_EDIT(5, "sign-edit"),
+    PLUNGER(8, "plunger"),
     ITEM_ADD(10, "item-add"),
     ITEM_REMOVE(11, "item-remove"),
     ORDER(12, "order"),

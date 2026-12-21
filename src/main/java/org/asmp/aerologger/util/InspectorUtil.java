@@ -99,6 +99,7 @@ public class InspectorUtil {
                 yield line;
             }
             case SIGN_EDIT -> line("§d✎", actor, "§dedited sign §7(" + record.text() + ")");
+            case PLUNGER -> line("§e*", actor, "§econnected two plungers");
             case ITEM_ADD -> containerLine("§a+", actor, "§aadded", "to", record, index);
             case ITEM_REMOVE -> containerLine("§c-", actor, "§cremoved", "from", record, index);
             case ORDER -> {

@@ -39,7 +39,8 @@
     "interaction.PlayerDeathMixin",
     "interaction.SignTextMixin",
     "interaction.TntExplodeMixin",
-    "simulated.NameplateTextMixin"
+    "simulated.NameplateTextMixin",
+    "simulated.PlungerLauncherMixin"
   ],
   "injectors": {
     "defaultRequire": 1
