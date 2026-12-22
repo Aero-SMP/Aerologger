@@ -61,6 +61,7 @@ public class CommandListener {
             for (String name : FILTERS) options.add(name + ".");
         } else switch (filter) {
             case "action" -> {
+                options.add("all");
                 for (Action action : Action.values()) options.add(action.id);
             }
             case "include", "exclude" -> BuiltInRegistries.BLOCK.keySet().forEach(id -> options.add(id.toString()));
@@ -144,6 +145,7 @@ public class CommandListener {
             long until = 0;
             int pagemin = 0;
             List<Action> actions = new ArrayList<>();
+            boolean all = false;
             List<String> includes = new ArrayList<>();
             List<String> excludes = new ArrayList<>();
             long now = System.currentTimeMillis();
@@ -164,6 +166,11 @@ public class CommandListener {
                     case "exclude" -> excludes.addAll(values);
                     case "action" -> {
                         for (String id : values) {
+                            if (id.equalsIgnoreCase("all")) {
+                                all = true;
+                                for (Action action : Action.values()) if (!action.isMessage()) actions.add(action);
+                                continue;
+                            }
                             Action action = Action.byId(id.toLowerCase(Locale.ROOT));
                             if (action == null) return fail(context, "Unknown action: " + id);
                             actions.add(action);
@@ -196,6 +203,7 @@ public class CommandListener {
             }
 
             if (!users.isEmpty() && !xusers.isEmpty()) return fail(context, "user. and xuser. cannot be used in the same lookup");
+            if (all && users.isEmpty()) return fail(context, "action.all only works together with user.");
 
             player.sendSystemMessage(Component.literal("§e[AeroLogger] Performing advanced lookup..."));
 
